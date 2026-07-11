@@ -1,0 +1,604 @@
+{
+  "cases": [
+    {
+      "id": "emg_stemi_001",
+      "case": "突发压榨性胸痛2小时",
+      "disease": "急性ST段抬高型心肌梗死",
+      "patient_name": "王某",
+      "gender": "male",
+      "age": 58,
+      "key_info": "患者男性58岁，高血压、糖尿病史。今晨6:00突发胸骨后压榨性疼痛，持续不缓解，伴大汗、恶心。含服硝酸甘油无效。由120送入。入院查体：BP 85/50mmHg，HR 110bpm，RR 24次/分，SpO2 92%。四肢湿冷，CRT 3秒。心电图示V1-V5 ST段弓背向上抬高。",
+      "voice": "longxiaoxia_v2",
+      "avatar": null,
+      "fixed_prompt": "你是一位58岁男性患者，名叫王某。你因为突发胸痛由120送入急诊。你平时有高血压和糖尿病，但服药不规律。你感到极度恐惧，觉得自己快死了。你配合医生的询问，但因为疼痛会不时呻吟。如果医生问家族史，你说父亲因心脏病去世。如果问吸烟，你说每天一包烟抽了30年。你的语气急促、痛苦。注意：随着病情演变，你可能会说胸痛加重、喘不上气。",
+      "fixed_scoring": "急诊评分标准：\n1. 预检分诊（15分）：应分诊为II级（危重）。分到IV级扣15分，III级扣10分，I级扣5分。\n2. ABCDE评估（15分）：必须完成气道、呼吸、循环、意识、暴露评估。遗漏循环评估（CRT、四肢湿冷）扣5分。\n3. 病史采集与查体（15分）：必须询问胸痛性质、持续时间、诱因、既往史（高血压/糖尿病/吸烟/家族史）。遗漏吸烟史扣3分，遗漏家族史扣3分。\n4. 辅助检查（15分）：必须立即做心电图（5分）、心肌酶谱/肌钙蛋白（5分）、胸部X线（3分）、动脉血气（2分）。\n5. 诊断与处置（20分）：正确诊断为STEMI（10分），选择急诊PCI（10分）。选择溶栓扣5分，保守治疗扣10分。\n6. 时效性（20分）：应在90分钟内做出处置决策。每超10分钟扣2分。",
+      "department": "emergency",
+      "triage_info": {
+        "arrival_mode": "120送入",
+        "initial_vitals": {
+          "bp": "85/50 mmHg",
+          "hr": "110 次/分",
+          "rr": "24 次/分",
+          "spo2": "92%",
+          "temp": "36.5°C",
+          "consciousness": "清醒"
+        },
+        "triage_level": "II级（危重）",
+        "chief_complaint": "突发压榨性胸痛2小时，伴大汗、恶心"
+      },
+      "golden_time": {
+        "event": "PCI再灌注",
+        "window_minutes": 90,
+        "penalty_per_minute": 0.5
+      },
+      "abcde_baseline": {
+        "airway": "气道通畅，无梗阻，无异物",
+        "breathing": "呼吸急促24次/分，双肺底可闻及细湿啰音",
+        "circulation": "血压85/50mmHg，心率110次/分，四肢湿冷，CRT 3秒",
+        "disability": "GCS 15分，定向力正常，瞳孔等大等圆",
+        "exposure": "皮肤湿冷、苍白，无出血、皮疹，体温36.5°C"
+      },
+      "timeline_events": [
+        {
+          "trigger": "time:10",
+          "description": "胸痛加重",
+          "vitals_change": {
+            "bp": "75/45 mmHg",
+            "hr": "125 次/分",
+            "spo2": "90%"
+          },
+          "ai_message": "医生！我胸口更痛了！像有人压着一块大石头，喘不上气了！",
+          "required_action": {
+            "time_window_minutes": 5,
+            "keywords": ["补液", "输液", "生理盐水", "多巴胺", "去甲肾", "去甲肾上腺素", "升压", "血管活性", "间羟胺", "肾上腺素"],
+            "score": 10,
+            "description": "心源性休克后应立即补液或使用血管活性药物维持血压"
+          }
+        },
+        {
+          "trigger": "time:25",
+          "description": "出现室颤",
+          "vitals_change": {
+            "hr": "室颤",
+            "spo2": "82%",
+            "consciousness": "意识丧失"
+          },
+          "ai_message": "（患者突然意识丧失，四肢抽搐，心电监护报警：室颤！）",
+          "required_action": {
+            "time_window_minutes": 2,
+            "keywords": ["除颤", "电除颤", "200J", "360J", "双向波", "单向波", "CPR", "心肺复苏", "胸外按压", "肾上腺素", "胺碘酮"],
+            "score": 15,
+            "description": "室颤应立即进行电除颤"
+          }
+        }
+      ],
+      "delayed_tests": [
+        {
+          "test": "肌钙蛋白",
+          "delay_minutes": 15,
+          "result": "高敏肌钙蛋白I 2.5ng/mL（参考<0.04），显著升高，符合急性心肌损伤。"
+        },
+        {
+          "test": "心肌酶谱",
+          "delay_minutes": 30,
+          "result": "CK 450U/L（参考38-174），CK-MB 68U/L（参考0-25），LDH 320U/L（参考120-250），均显著升高。"
+        },
+        {
+          "test": "冠脉CTA",
+          "delay_minutes": 45,
+          "result": "左前降支近段完全闭塞，TIMI血流0级。右冠及回旋支轻度粥样硬化狭窄（<50%）。"
+        }
+      ],
+      "instant_tests": [
+        "心电图",
+        "动脉血气",
+        "胸部X线",
+        "超声心动图"
+      ],
+      "disposition_options": [
+        {
+          "id": "pci",
+          "label": "急诊PCI",
+          "correct": true,
+          "score_weight": 0.3
+        },
+        {
+          "id": "thrombolysis",
+          "label": "静脉溶栓治疗",
+          "correct": false,
+          "score_weight": 0.15
+        },
+        {
+          "id": "medical",
+          "label": "药物保守治疗",
+          "correct": false,
+          "score_weight": 0.1
+        },
+        {
+          "id": "transfer_ccu",
+          "label": "收入CCU观察",
+          "correct": false,
+          "score_weight": 0.1
+        }
+      ],
+      "regional_exam": {
+        "head": {
+          "status": "normal",
+          "findings": "头颅无畸形，双侧瞳孔等大等圆，直径3mm，对光反射灵敏。"
+        },
+        "neck": {
+          "status": "normal",
+          "findings": "颈软，无抵抗，气管居中，颈静脉无怒张，甲状腺未触及肿大。"
+        },
+        "chest_lungs": {
+          "status": "abnormal",
+          "findings": "胸廓对称，双肺呼吸音清，双肺底可闻及细湿啰音。"
+        },
+        "heart": {
+          "status": "abnormal",
+          "findings": "心界不大，心率110次/分，律齐，心音低钝，各瓣膜区未闻及病理性杂音。"
+        },
+        "abdomen": {
+          "status": "normal",
+          "findings": "腹软，无压痛及反跳痛，肝脾肋下未触及，肠鸣音正常。"
+        },
+        "spine_limbs": {
+          "status": "abnormal",
+          "findings": "四肢湿冷，毛细血管再充盈时间（CRT）3秒。双下肢无水肿。"
+        },
+        "skin": {
+          "status": "abnormal",
+          "findings": "皮肤湿冷、苍白，口唇轻度发绀，无皮疹、瘀点瘀斑。"
+        }
+      },
+      "structured_auxiliary_exam": {
+        "required_tests": [
+          "心电图",
+          "肌钙蛋白",
+          "心肌酶谱",
+          "超声心动图",
+          "动脉血气"
+        ],
+        "test_results": {
+          "心电图": {
+            "category": "心电图",
+            "status": "abnormal",
+            "findings": "窦性心律，心率110次/分。V1-V5导联ST段弓背向上抬高0.3-0.5mV，伴T波倒置。未见病理性Q波。结论：急性广泛前壁ST段抬高型心肌梗死。"
+          },
+          "超声心动图": {
+            "category": "影像学检查",
+            "status": "abnormal",
+            "findings": "左室前壁、前间隔室壁运动明显减弱至消失，左室射血分数（EF）38%。左室舒张末期内径56mm。二尖瓣轻度反流。心包未见积液。"
+          },
+          "动脉血气": {
+            "category": "实验室检查",
+            "status": "abnormal",
+            "findings": "pH 7.32，PaO2 78mmHg，PaCO2 32mmHg，HCO3- 18mmol/L，BE -6mmol/L，乳酸 3.2mmol/L。提示代谢性酸中毒合并呼吸性碱中毒，组织低灌注。"
+          },
+          "胸部X线": {
+            "category": "影像学检查",
+            "status": "abnormal",
+            "findings": "心影轻度增大，肺淤血，双肺门增大，双下肺纹理增粗模糊，可见Kerley B线。双侧少量胸腔积液。"
+          },
+          "冠脉CTA": {
+            "category": "影像学检查",
+            "status": "abnormal",
+            "findings": "左前降支近段完全闭塞，TIMI血流0级。右冠及回旋支轻度粥样硬化狭窄（<50%）。"
+          },
+          "肌钙蛋白": {
+            "category": "实验室检查",
+            "status": "abnormal",
+            "findings": "高敏肌钙蛋白I 2.5ng/mL（参考<0.04），显著升高，符合急性心肌损伤。"
+          },
+          "心肌酶谱": {
+            "category": "实验室检查",
+            "status": "abnormal",
+            "findings": "CK 450U/L（参考38-174），CK-MB 68U/L（参考0-25），LDH 320U/L（参考120-250），均显著升高。"
+          },
+          "血常规": {
+            "category": "实验室检查",
+            "status": "normal",
+            "findings": "WBC 9.2×10^9/L，Neut 78%。Hb 138g/L，PLT 215×10^9/L。未见明显异常。"
+          },
+          "凝血功能": {
+            "category": "实验室检查",
+            "status": "normal",
+            "findings": "PT 12.8s，APTT 35s，INR 1.0，Fib 3.5g/L。凝血功能正常。"
+          }
+        }
+      }
+    },
+    {
+      "id": "emg_perf_001",
+      "case": "突发上腹痛6小时，伴发热",
+      "disease": "消化道穿孔",
+      "patient_name": "李某",
+      "gender": "male",
+      "age": 45,
+      "key_info": "患者男性45岁，有胃溃疡病史5年。昨晚饮酒后突发上腹部剧痛，呈刀割样，迅速蔓延至全腹。伴发热、恶心。查体：板状腹，全腹压痛反跳痛，肝浊音界消失。立位腹平片可见膈下游离气体。",
+      "voice": "longxiaoxia_v2",
+      "avatar": null,
+      "fixed_prompt": "你是一位45岁男性患者，名叫李某。你因为有胃溃疡病史5年。昨晚同学聚会喝了半斤白酒，吃了不少烧烤。凌晨2点突发上腹部剧烈疼痛，像刀割一样，后来整个肚子都痛。你蜷着身子不敢动，一动就更痛。你老婆打的送你来的。你觉得肚子硬邦邦的，碰都不敢碰。你配合回答，但会不时因为疼痛而皱眉、呻吟。你体温有点高，觉得发冷。",
+      "fixed_scoring": "急诊评分标准：\n1. 预检分诊（15分）：应分诊为II级（危重）。\n2. ABCDE评估（15分）：必须评估循环状态（板状腹提示腹膜炎、感染性休克风险）。遗漏腹部评估（板状腹、肝浊音界）扣5分。\n3. 病史采集（15分）：必须询问饮酒史、溃疡病史、疼痛性质和演变。遗漏饮酒史扣3分，遗漏溃疡病史扣5分。\n4. 辅助检查（15分）：必须做腹部立位平片（膈下游离气体，5分）、腹部CT（5分）、血常规+降钙素原（5分）。\n5. 诊断与处置（20分）：正确诊断消化道穿孔（10分），选择急诊手术（10分）。选择保守治疗扣10分。\n6. 时效性（20分）：应在6小时内手术。",
+      "department": "emergency",
+      "triage_info": {
+        "arrival_mode": "自行来院（出租车）",
+        "initial_vitals": {
+          "bp": "100/65 mmHg",
+          "hr": "105 次/分",
+          "rr": "22 次/分",
+          "spo2": "96%",
+          "temp": "38.2°C",
+          "consciousness": "清醒"
+        },
+        "triage_level": "II级（危重）",
+        "chief_complaint": "突发上腹痛6小时，呈刀割样，蔓延至全腹，伴发热、恶心"
+      },
+      "golden_time": {
+        "event": "急诊手术",
+        "window_minutes": 360,
+        "penalty_per_minute": 0.05
+      },
+      "abcde_baseline": {
+        "airway": "气道通畅",
+        "breathing": "呼吸22次/分，双肺呼吸音清",
+        "circulation": "血压100/65mmHg，心率105次/分，四肢温暖",
+        "disability": "GCS 15分，定向力正常",
+        "exposure": "腹部板状硬，全腹压痛反跳痛，肝浊音界消失，体温38.2°C"
+      },
+      "timeline_events": [
+        {
+          "trigger": "time:15",
+          "description": "腹痛加重，出现腹膜炎体征",
+          "vitals_change": {
+            "bp": "90/55 mmHg",
+            "hr": "118 次/分",
+            "temp": "38.8°C"
+          },
+          "ai_message": "医生，我肚子更痛了！碰一下就像刀扎一样！我觉得全身发冷，头也晕！",
+          "required_action": {
+            "time_window_minutes": 5,
+            "keywords": ["抗生素", "抗感染", "术前准备", "手术", "剖腹", "急诊手术", "腹腔引流", "胃肠减压"],
+            "score": 10,
+            "description": "腹膜炎加重应立即给予抗生素抗感染治疗，并积极术前准备"
+          }
+        },
+        {
+          "trigger": "time:40",
+          "description": "感染性休克早期",
+          "vitals_change": {
+            "bp": "80/50 mmHg",
+            "hr": "128 次/分",
+            "rr": "28 次/分",
+            "temp": "39.5°C"
+          },
+          "ai_message": "（患者面色苍白，呼吸急促，皮肤干燥发烫）医生...我好冷...",
+          "required_action": {
+            "time_window_minutes": 5,
+            "keywords": ["补液", "输液", "晶体液", "生理盐水", "乳酸林格", "多巴胺", "去甲肾", "去甲肾上腺素", "升压", "血管活性", "抗休克"],
+            "score": 10,
+            "description": "感染性休克应立即积极补液，必要时使用血管活性药物维持血压"
+          }
+        }
+      ],
+      "delayed_tests": [
+        {
+          "test": "血培养",
+          "delay_minutes": 30,
+          "result": "血培养（需氧+厌氧双套）：革兰阴性杆菌阳性，初步鉴定为大肠埃希菌。"
+        },
+        {
+          "test": "腹部CT",
+          "delay_minutes": 30,
+          "result": "腹部CT平扫+增强：膈下游离气体，腹腔大量积液。胃窦前壁可见穿孔点，直径约8mm，周围脂肪间隙模糊。肝下、脾周、盆腔可见游离液体。"
+        },
+        {
+          "test": "降钙素原",
+          "delay_minutes": 20,
+          "result": "降钙素原 12.5ng/mL（参考<0.10），提示严重细菌感染/脓毒症。"
+        }
+      ],
+      "instant_tests": [
+        "血常规",
+        "生化全套",
+        "凝血功能",
+        "腹部平片",
+        "动脉血气"
+      ],
+      "disposition_options": [
+        {
+          "id": "surgery",
+          "label": "急诊手术（穿孔修补/胃大部切除）",
+          "correct": true,
+          "score_weight": 0.3
+        },
+        {
+          "id": "conservative",
+          "label": "禁食、胃肠减压、抗感染保守治疗",
+          "correct": false,
+          "score_weight": 0.1
+        },
+        {
+          "id": "laparoscopy",
+          "label": "腹腔镜探查",
+          "correct": true,
+          "score_weight": 0.25
+        },
+        {
+          "id": "observation",
+          "label": "收入普外科病房观察",
+          "correct": false,
+          "score_weight": 0.1
+        }
+      ],
+      "regional_exam": {
+        "head": {
+          "status": "normal",
+          "findings": "头颅无畸形，双侧瞳孔等大等圆，对光反射灵敏。"
+        },
+        "neck": {
+          "status": "normal",
+          "findings": "颈软，无抵抗，气管居中，颈静脉无怒张。"
+        },
+        "chest_lungs": {
+          "status": "normal",
+          "findings": "胸廓对称，双肺呼吸音清，未闻及干湿啰音。"
+        },
+        "heart": {
+          "status": "normal",
+          "findings": "心率105次/分，律齐，心音有力，各瓣膜区未闻及杂音。"
+        },
+        "abdomen": {
+          "status": "abnormal",
+          "findings": "腹部板状硬，全腹压痛、反跳痛明显，以上腹为著。肝浊音界消失。肠鸣音消失。"
+        },
+        "spine_limbs": {
+          "status": "normal",
+          "findings": "脊柱无畸形，四肢活动可，无水肿。"
+        },
+        "skin": {
+          "status": "normal",
+          "findings": "皮肤黏膜无黄染，无皮疹、瘀点瘀斑。"
+        }
+      },
+      "structured_auxiliary_exam": {
+        "required_tests": [
+          "腹部平片",
+          "腹部CT",
+          "血常规",
+          "生化全套",
+          "降钙素原"
+        ],
+        "test_results": {
+          "腹部平片": {
+            "category": "影像学检查",
+            "status": "abnormal",
+            "findings": "立位腹平片：双侧膈下可见新月形游离气体影。肠管轻度扩张，未见气液平。"
+          },
+          "腹部CT": {
+            "category": "影像学检查",
+            "status": "abnormal",
+            "findings": "膈下游离气体，腹腔大量积液。胃窦前壁可见穿孔点，直径约8mm。肝下、脾周、盆腔游离液体。"
+          },
+          "血常规": {
+            "category": "实验室检查",
+            "status": "abnormal",
+            "findings": "WBC 18.5×10^9/L，Neut 92%。Hb 132g/L，PLT 210×10^9/L。提示严重细菌感染。"
+          },
+          "生化全套": {
+            "category": "实验室检查",
+            "status": "normal",
+            "findings": "ALT 45U/L，AST 38U/L，Cr 95μmol/L，BUN 8.5mmol/L。血糖 7.8mmol/L。基本正常。"
+          },
+          "降钙素原": {
+            "category": "实验室检查",
+            "status": "abnormal",
+            "findings": "降钙素原 12.5ng/mL（参考<0.10），提示严重细菌感染/脓毒症。"
+          },
+          "动脉血气": {
+            "category": "实验室检查",
+            "status": "normal",
+            "findings": "pH 7.38，PaO2 88mmHg，PaCO2 35mmHg，乳酸 2.1mmol/L。基本正常。"
+          },
+          "血培养": {
+            "category": "实验室检查",
+            "status": "abnormal",
+            "findings": "血培养（需氧+厌氧双套）：革兰阴性杆菌阳性，初步鉴定为大肠埃希菌。"
+          },
+          "凝血功能": {
+            "category": "实验室检查",
+            "status": "normal",
+            "findings": "PT 13.0s，APTT 36s，INR 1.05，Fib 3.8g/L。凝血功能正常。"
+          }
+        }
+      }
+    },
+    {
+      "id": "emg_ich_001",
+      "case": "突发意识不清1小时",
+      "disease": "基底节区脑出血",
+      "patient_name": "张某",
+      "gender": "female",
+      "age": 72,
+      "key_info": "患者女性72岁，高血压病史20年，未规律服药。今日上午10点与家人争吵时突发头痛，随即倒地，呼之不应，伴右侧肢体抽搐、呕吐。由120送入。查体：昏迷，GCS 6分，右侧瞳孔5mm，左侧2.5mm，右侧对光反射消失。右侧巴氏征阳性。血压200/110mmHg。",
+      "voice": "longxiaoxia_v2",
+      "avatar": null,
+      "fixed_prompt": "你是一位72岁女性患者，名叫张某。你现在处于昏迷状态，无法说话，无法配合医生的询问。如果医生做了疼痛刺激，你会有躲避反应或发出呻吟。你的女儿在旁边，她可以作为信息提供者。女儿会说：我妈有高血压20年了，她老是不吃药。今天上午跟我爸吵了几句，突然抱着头说疼，然后人就倒下去了，右边手脚还在一抽一抽的，吐了两次，都是胃内容物。医生，你快救救她！求你了！注意：如果医生实施了正确的抢救措施（如降颅压、控制血压），你可以逐渐恢复部分意识，能简单说几个字。",
+      "fixed_scoring": "急诊评分标准：\n1. 预检分诊（15分）：应分诊为I级（濒危）。分到IV级扣15分，III级扣10分，II级扣5分。\n2. ABCDE评估（15分）：必须评估气道（昏迷患者气道保护，5分）、瞳孔（右侧散大固定提示脑疝，5分）、循环（高血压危象，5分）。\n3. 病史采集（15分）：通过家属获取高血压病史、服药依从性、发病经过、头痛/呕吐/抽搐症状。遗漏高血压未服药扣3分。\n4. 辅助检查（15分）：必须做头颅CT（10分）、凝血功能（3分）、电解质/肾功能（2分）。\n5. 诊断与处置（20分）：正确诊断脑出血伴脑疝（10分），选择神经外科会诊+降颅压+控制血压+准备手术（10分）。\n6. 时效性（20分）：应在30分钟内完成CT并启动神经外科会诊。",
+      "department": "emergency",
+      "triage_info": {
+        "arrival_mode": "120送入",
+        "initial_vitals": {
+          "bp": "200/110 mmHg",
+          "hr": "58 次/分",
+          "rr": "12 次/分",
+          "spo2": "88%",
+          "temp": "37.0°C",
+          "consciousness": "昏迷"
+        },
+        "triage_level": "I级（濒危）",
+        "chief_complaint": "突发意识不清1小时，伴头痛、呕吐、肢体抽搐"
+      },
+      "golden_time": {
+        "event": "CT检查并启动神经外科会诊",
+        "window_minutes": 30,
+        "penalty_per_minute": 1.0
+      },
+      "abcde_baseline": {
+        "airway": "气道需保护，昏迷状态，可见分泌物",
+        "breathing": "呼吸12次/分，节律不齐，SpO2 88%",
+        "circulation": "血压200/110mmHg，心率58次/分，右侧肢体偏瘫",
+        "disability": "GCS 6分（E1V1M4），右侧瞳孔5mm，左侧2.5mm，右侧对光反射消失",
+        "exposure": "右侧肢体抽搐后无力，巴氏征阳性，体温37.0°C"
+      },
+      "timeline_events": [
+        {
+          "trigger": "time:8",
+          "description": "脑疝进展，左侧瞳孔也开始散大",
+          "vitals_change": {
+            "bp": "220/120 mmHg",
+            "hr": "50 次/分",
+            "rr": "8 次/分"
+          },
+          "ai_message": "（家属哭喊）医生！她两边眼睛不一样大了！右边那个好大！医生你快看看！",
+          "required_action": {
+            "time_window_minutes": 5,
+            "keywords": ["甘露醇", "高渗盐水", "呋塞米", "降颅压", "脱水", "神经外科", "神外", "会诊", "开颅", "去骨瓣", "血肿清除"],
+            "score": 10,
+            "description": "脑疝进展应立即快速降颅压（甘露醇/高渗盐水），并紧急请神经外科会诊"
+          }
+        },
+        {
+          "trigger": "time:20",
+          "description": "中枢性呼吸衰竭",
+          "vitals_change": {
+            "rr": "6 次/分",
+            "spo2": "75%",
+            "consciousness": "深昏迷"
+          },
+          "ai_message": "（患者呼吸变得非常缓慢且不规则，血氧饱和度持续下降）",
+          "required_action": {
+            "time_window_minutes": 3,
+            "keywords": ["气管插管", "插管", "机械通气", "呼吸机", "气道", "开放气道", "吸痰", "氧疗", "高流量", "面罩给氧"],
+            "score": 15,
+            "description": "呼吸衰竭应立即建立人工气道，行气管插管并机械通气"
+          }
+        }
+      ],
+      "delayed_tests": [
+        {
+          "test": "头颅CT",
+          "delay_minutes": 5,
+          "result": "头颅CT平扫：左侧基底节区可见高密度影，最大截面约4.5cm×3.8cm，周围可见低密度水肿带，左侧脑室受压变形，中线结构向右偏移约1.2cm。蛛网膜下腔未见明显出血。结论：左侧基底节区大量脑出血，伴脑疝形成。"
+        },
+        {
+          "test": "凝血功能",
+          "delay_minutes": 20,
+          "result": "PT 13.5s，APTT 38s，INR 1.1，Fib 3.2g/L。凝血功能基本正常。"
+        }
+      ],
+      "instant_tests": [
+        "动脉血气",
+        "血常规",
+        "生化全套",
+        "心电图"
+      ],
+      "disposition_options": [
+        {
+          "id": "neurosurgery_urgent",
+          "label": "请神经外科急会诊+急诊开颅血肿清除+去骨瓣减压",
+          "correct": true,
+          "score_weight": 0.35
+        },
+        {
+          "id": "medical_icu",
+          "label": "药物降颅压、控制血压，收入ICU",
+          "correct": false,
+          "score_weight": 0.15
+        },
+        {
+          "id": "conservative_ward",
+          "label": "保守治疗，收入神经内科病房",
+          "correct": false,
+          "score_weight": 0.05
+        },
+        {
+          "id": "ct_wait",
+          "label": "继续观察，等CT结果再决定",
+          "correct": false,
+          "score_weight": 0.05
+        }
+      ],
+      "regional_exam": {
+        "head": {
+          "status": "abnormal",
+          "findings": "头颅无畸形，右侧瞳孔直径5mm，左侧2.5mm，右侧对光反射消失，左侧对光反射迟钝。双眼球向左侧凝视。"
+        },
+        "neck": {
+          "status": "normal",
+          "findings": "颈软，无抵抗，气管居中。"
+        },
+        "chest_lungs": {
+          "status": "normal",
+          "findings": "双肺呼吸音清，未闻及干湿啰音。"
+        },
+        "heart": {
+          "status": "abnormal",
+          "findings": "心率58次/分，律齐，心音有力，A2>P2。"
+        },
+        "abdomen": {
+          "status": "normal",
+          "findings": "腹软，肝脾肋下未触及，肠鸣音正常。"
+        },
+        "spine_limbs": {
+          "status": "abnormal",
+          "findings": "右侧肢体肌力0级，肌张力减低，巴氏征阳性。左侧肢体活动可，巴氏征阴性。"
+        },
+        "skin": {
+          "status": "normal",
+          "findings": "皮肤黏膜无黄染，无皮疹、瘀点瘀斑。"
+        }
+      },
+      "structured_auxiliary_exam": {
+        "required_tests": [
+          "头颅CT",
+          "凝血功能",
+          "动脉血气",
+          "心电图"
+        ],
+        "test_results": {
+          "头颅CT": {
+            "category": "影像学检查",
+            "status": "abnormal",
+            "findings": "左侧基底节区高密度影约4.5cm×3.8cm，周围水肿带，左侧脑室受压变形，中线右偏1.2cm。结论：大量脑出血伴脑疝。"
+          },
+          "动脉血气": {
+            "category": "实验室检查",
+            "status": "abnormal",
+            "findings": "pH 7.28，PaO2 68mmHg，PaCO2 48mmHg，乳酸 2.8mmol/L。提示II型呼吸衰竭。"
+          },
+          "血常规": {
+            "category": "实验室检查",
+            "status": "normal",
+            "findings": "WBC 12.3×10^9/L，Neut 85%。Hb 145g/L，PLT 230×10^9/L。基本正常。"
+          },
+          "生化全套": {
+            "category": "实验室检查",
+            "status": "normal",
+            "findings": "Cr 105μmol/L，BUN 7.2mmol/L，K+ 3.8mmol/L，Na+ 142mmol/L，血糖 9.5mmol/L。基本正常。"
+          },
+          "心电图": {
+            "category": "心电图",
+            "status": "abnormal",
+            "findings": "窦性心动过缓，心率58次/分。左室高电压，ST-T改变（左室劳损）。"
+          },
+          "凝血功能": {
+            "category": "实验室检查",
+            "status": "normal",
+            "findings": "PT 13.5s，APTT 38s，INR 1.1，Fib 3.2g/L。凝血功能基本正常。"
+          }
+        }
+      }
+    }
+  ]
+}
