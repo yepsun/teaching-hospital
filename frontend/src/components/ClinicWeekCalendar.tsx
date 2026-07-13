@@ -89,7 +89,7 @@ export default function ClinicWeekCalendar({
       <div className="toon-info-box" style={{ width: 'fit-content' }}>
         <p>
           每天门诊接待 <strong>4 位</strong> 病人。完成当日任意 1 例问诊后即可解锁下一天，仍可继续完成当天剩余病例。
-          每周累计完成 20 例后，根据周均分决定是否晋级到更高难度的病例。
+          完成一周（每天至少完成 1 例）后，无论成绩如何均可进入下一周，并晋级到更高难度。
         </p>
       </div>
     </div>

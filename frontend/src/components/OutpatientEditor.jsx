@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react'
-import { Save, X, Plus, FileText, Stethoscope, Mic, Key, Building } from 'lucide-react'
+import { Save, X, Plus, FileText, Stethoscope, Mic, Key } from 'lucide-react'
 
 const API_BASE_URL = 'http://localhost:8001'
 
-function VSPEditor({ user }) {
+function OutpatientEditor({ user }) {
   const [cases, setCases] = useState([])
   const [selectedCase, setSelectedCase] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -12,7 +12,7 @@ function VSPEditor({ user }) {
 
   const [formData, setFormData] = useState({
     id: '', case: '', disease: '', avatar: '', key_info: '',
-    voice: '', fixed_prompt: '', fixed_scoring: '', department: 'outpatient'
+    voice: '', fixed_prompt: '', fixed_scoring: ''
   })
 
   useEffect(() => { fetchCases() }, [])
@@ -20,17 +20,17 @@ function VSPEditor({ user }) {
   const fetchCases = async () => {
     try {
       setLoading(true)
-      const response = await fetch(`${API_BASE_URL}/api/vsp-cases`)
+      const response = await fetch(`${API_BASE_URL}/api/outpatient-cases`)
       const data = await response.json()
       setCases(data.cases || [])
-    } catch (error) { showMessage('error', '获取病例列表失败') }
+    } catch (error) { showMessage('error', '获取门诊病例列表失败') }
     finally { setLoading(false) }
   }
 
   const fetchCaseDetail = async (caseId) => {
     try {
       setLoading(true)
-      const response = await fetch(`${API_BASE_URL}/api/vsp-cases/${caseId}`)
+      const response = await fetch(`${API_BASE_URL}/api/outpatient-cases/${caseId}`)
       const data = await response.json()
       if (data.success && data.case) {
         setSelectedCase(data.case)
@@ -38,7 +38,7 @@ function VSPEditor({ user }) {
           id: data.case.id, case: data.case.case || '', disease: data.case.disease || '',
           avatar: data.case.avatar || '', key_info: data.case.key_info || '',
           voice: data.case.voice || 'longxiaoxia_v2', fixed_prompt: data.case.fixed_prompt || '',
-          fixed_scoring: data.case.fixed_scoring || '', department: data.case.department || 'outpatient'
+          fixed_scoring: data.case.fixed_scoring || ''
         })
       } else { showMessage('error', data.message || '获取病例详情失败') }
     } catch (error) { showMessage('error', '获取病例详情失败') }
@@ -48,7 +48,7 @@ function VSPEditor({ user }) {
   const handleSave = async () => {
     try {
       setSaving(true)
-      const response = await fetch(`${API_BASE_URL}/api/vsp-cases/${formData.id}`, {
+      const response = await fetch(`${API_BASE_URL}/api/outpatient-cases/${formData.id}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(formData)
       })
       const data = await response.json()
@@ -73,22 +73,22 @@ function VSPEditor({ user }) {
 
   const handleCloseDetail = () => {
     setSelectedCase(null)
-    setFormData({ id: '', case: '', disease: '', avatar: '', key_info: '', voice: '', fixed_prompt: '', fixed_scoring: '', department: 'outpatient' })
+    setFormData({ id: '', case: '', disease: '', avatar: '', key_info: '', voice: '', fixed_prompt: '', fixed_scoring: '' })
   }
 
   const handleInputChange = (field, value) => { setFormData(prev => ({ ...prev, [field]: value })) }
 
   const handleAddNew = () => {
-    const newCase = { id: 'new', case: '', disease: '', avatar: '', key_info: '', voice: 'longxiaoxia_v2', fixed_prompt: '', fixed_scoring: '', department: 'outpatient' }
+    const newCase = { id: 'new', case: '', disease: '', avatar: '', key_info: '', voice: 'longxiaoxia_v2', fixed_prompt: '', fixed_scoring: '' }
     setSelectedCase(newCase); setFormData(newCase)
   }
 
   const handleCreate = async () => {
     try {
       setSaving(true)
-      const response = await fetch(`${API_BASE_URL}/api/vsp-cases`, {
+      const response = await fetch(`${API_BASE_URL}/api/outpatient-cases`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ case: formData.case, disease: formData.disease, key_info: formData.key_info, voice: formData.voice, department: formData.department || 'outpatient' })
+        body: JSON.stringify({ case: formData.case, disease: formData.disease, key_info: formData.key_info, voice: formData.voice })
       })
       const data = await response.json()
       if (data.success) { showMessage('success', '创建成功'); fetchCases(); setSelectedCase(null) }
@@ -122,7 +122,7 @@ function VSPEditor({ user }) {
         {/* Table */}
         <div style={{ ...panelStyle, overflow: 'hidden' }}>
           <div style={{ padding: '12px 16px', borderBottom: '3px solid var(--toon-border)', background: 'var(--toon-accent)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>VSP病例列表</h3>
+            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>门诊病例列表</h3>
             <button onClick={handleAddNew} style={{
               display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px',
               border: '3px solid var(--toon-border)', borderRadius: 'var(--toon-radius)',
@@ -137,7 +137,7 @@ function VSPEditor({ user }) {
               <thead>
                 <tr style={{ background: 'var(--toon-bg)', borderBottom: '2px solid var(--toon-border)' }}>
                   <th style={thStyle}>ID</th><th style={thStyle}>病例</th><th style={thStyle}>疾病</th>
-                  <th style={thStyle}>头像</th><th style={thStyle}>关键信息</th><th style={thStyle}>语音</th><th style={thStyle}>科室</th>
+                  <th style={thStyle}>头像</th><th style={thStyle}>关键信息</th><th style={thStyle}>语音</th>
                 </tr>
               </thead>
               <tbody>
@@ -162,11 +162,10 @@ function VSPEditor({ user }) {
                     </td>
                     <td style={tdStyle} title={caseItem.key_info}>{truncateText(caseItem.key_info, 40)}</td>
                     <td style={tdStyle}>{caseItem.voice}</td>
-                    <td style={tdStyle}>{caseItem.department === 'emergency' ? '急诊' : '门诊'}</td>
                   </tr>
                 ))}
                 {cases.length === 0 && (
-                  <tr><td colSpan={7} style={{ ...tdStyle, textAlign: 'center', color: 'var(--toon-text-light)' }}>{loading ? '加载中...' : '暂无数据'}</td></tr>
+                  <tr><td colSpan={6} style={{ ...tdStyle, textAlign: 'center', color: 'var(--toon-text-light)' }}>{loading ? '加载中...' : '暂无数据'}</td></tr>
                 )}
               </tbody>
             </table>
@@ -178,7 +177,7 @@ function VSPEditor({ user }) {
           <div style={{ ...panelStyle, overflow: 'hidden' }}>
             <div style={{ padding: '12px 16px', borderBottom: '3px solid var(--toon-border)', background: 'var(--toon-accent)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <FileText size={18} />{isNewCase ? '新增病例' : `病例详情 (ID: ${selectedCase.id})`}
+                <FileText size={18} />{isNewCase ? '新增门诊病例' : `门诊病例详情 (ID: ${selectedCase.id})`}
               </h3>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button className="toon-btn toon-btn-primary" onClick={isNewCase ? handleCreate : handleSave} disabled={saving} style={{ gap: 6, fontSize: 13, padding: '6px 14px' }}>
@@ -199,13 +198,6 @@ function VSPEditor({ user }) {
                   <label><Mic size={14} /> 语音</label>
                   <input type="text" className="toon-input" value={formData.voice} onChange={(e) => handleInputChange('voice', e.target.value)} placeholder="请输入语音模型" />
                 </div>
-              </div>
-              <div className="toon-form-group">
-                <label><Building size={14} /> 科室</label>
-                <select className="toon-select" value={formData.department} onChange={(e) => handleInputChange('department', e.target.value)}>
-                  <option value="outpatient">门诊</option>
-                  <option value="emergency">急诊</option>
-                </select>
               </div>
               <div className="toon-form-group">
                 <label><FileText size={14} /> 病例内容</label>
@@ -233,4 +225,4 @@ const tdStyle = {
   maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
 }
 
-export default VSPEditor
+export default OutpatientEditor

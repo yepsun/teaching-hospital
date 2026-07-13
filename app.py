@@ -26,8 +26,8 @@ class Config:
     FRONTEND_PORT: int = 5173
 
     # 路径配置
-    BACKEND_DIR: str = "vsp-backend"
-    FRONTEND_DIR: str = "vsp-frontend"
+    BACKEND_DIR: str = "backend"
+    FRONTEND_DIR: str = "frontend"
     LOG_DIR: str = "logs"
 
     # 重启配置

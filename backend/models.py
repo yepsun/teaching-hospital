@@ -365,7 +365,7 @@ class AdventureEvaluationResponse(BaseModel):
 class UserRegisterRequest(BaseModel):
     name: str
     staff_id: str
-    personnel: str  # 身份：高年资住院医、博士后、博士、硕士、基地规培生、医学生、主治医及以上、其他
+    personnel: str  # 身份：高年资住院医、博士后、博士、硕士、基地规培生、医学生、主治医、副主任医师、主任医师、其他
     password: str = ""  # 密码可以为空
 
 class UserRegisterResponse(BaseModel):
@@ -385,8 +385,9 @@ class UserInfo(BaseModel):
     name: str
     staff_id: str
     personnel: str
-    auth_vsp: str  # yes/no
-    auth_game: str  # yes/no
+    auth_outpatient: str  # yes/no
+    auth_emergency: str  # yes/no
+    auth_ward: str  # yes/no
     auth_exam: str  # yes/no
 
 # ==================== VSP编辑模型 ====================
@@ -541,12 +542,15 @@ class UserListItem(BaseModel):
     staff_id: str
     personnel: str
     password: Optional[str] = None
-    auth_vsp: str
-    auth_game: str
+    auth_outpatient: str
+    auth_emergency: str
+    auth_ward: str
     auth_exam: str
     auth_VSP_edit: str
+    auth_outpatient_edit: str
+    auth_emergency_edit: str
     auth_exam_edit: str
-    auth_game_edit: str
+    auth_ward_edit: str
     auth_administrator: str
 
 class UserListResponse(BaseModel):
@@ -563,12 +567,15 @@ class UpdateUserRequest(BaseModel):
     staff_id: str
     personnel: str
     password: Optional[str] = None
-    auth_vsp: str
-    auth_game: str
+    auth_outpatient: str
+    auth_emergency: str
+    auth_ward: str
     auth_exam: str
     auth_VSP_edit: str
+    auth_outpatient_edit: str
+    auth_emergency_edit: str
     auth_exam_edit: str
-    auth_game_edit: str
+    auth_ward_edit: str
     auth_administrator: str
 
 class UpdateUserResponse(BaseModel):
@@ -666,6 +673,7 @@ class GeneratedCase(BaseModel):
     specialty: Optional[str] = None
     regional_exam: Optional[RegionalExam] = None
     structured_auxiliary_exam: Optional[StructuredAuxiliaryExam] = None
+    emergency_data: Optional[Any] = None
 
     @field_validator('regional_exam', mode='before')
     @classmethod
@@ -695,6 +703,20 @@ class GeneratedCase(BaseModel):
                 return None
         return v
 
+    @field_validator('emergency_data', mode='before')
+    @classmethod
+    def _parse_emergency_data(cls, v):
+        if v is None:
+            return None
+        if isinstance(v, (dict, list)):
+            return v
+        if isinstance(v, str):
+            try:
+                return json.loads(v)
+            except (json.JSONDecodeError, TypeError):
+                return None
+        return v
+
 class GenerateRegionalExamRequest(BaseModel):
     case_id: str
 
@@ -711,17 +733,6 @@ class GetStructuredAuxiliaryExamResponse(BaseModel):
     structured_auxiliary_exam: Optional[StructuredAuxiliaryExam] = None
     message: str = ""
 
-class GenerateCaseRequest(BaseModel):
-    user_id: str
-    week: int
-    day: int
-    template_id: Optional[int] = None
-    specialty: Optional[str] = None
-
-class GenerateCaseResponse(BaseModel):
-    success: bool
-    case: Optional[GeneratedCase] = None
-    message: str = ""
 
 class CompetencyRadar(BaseModel):
     history_taking: float = 0.0
@@ -794,6 +805,51 @@ class ScheduleNextResponse(BaseModel):
     has_active_session: bool = False
     active_session_id: Optional[str] = None
 
+class EmergencyProgress(BaseModel):
+    user_id: str
+    current_week: int = 1
+    current_day: int = 1
+    completed_count: int = 0
+    total_score: float = 0.0
+
+class EmergencyProgressResponse(BaseModel):
+    success: bool
+    progress: Optional[EmergencyProgress] = None
+    message: str = ""
+
+class EmergencyWeekState(BaseModel):
+    user_id: str
+    week_number: int
+    daily_patients: Dict[str, Any] = {}
+    completed_patients: List[str] = []
+    current_patient_index: int = 0
+
+class EmergencyWeekResponse(BaseModel):
+    success: bool
+    week_state: Optional[EmergencyWeekState] = None
+    message: str = ""
+
+class EmergencyPopulateQueueRequest(BaseModel):
+    user_id: str
+    week: int
+    day: int
+
+class EmergencyPopulateQueueResponse(BaseModel):
+    success: bool
+    cases: List[GeneratedCase] = []
+    message: str = ""
+
+class EmergencyScheduleNextRequest(BaseModel):
+    user_id: str
+
+class EmergencyScheduleNextResponse(BaseModel):
+    success: bool
+    case: Optional[GeneratedCase] = None
+    message: str = ""
+    end_of_day: bool = False
+    has_active_session: bool = False
+    active_session_id: Optional[str] = None
+
 # ══════════════════════════════════════════════════════════════
 # Case Pool (共享病例池)
 # ══════════════════════════════════════════════════════════════
@@ -814,6 +870,7 @@ class CasePoolItem(BaseModel):
     info_noise_level: int = 1
     communication_challenge: int = 1
     specialty: Optional[str] = None
+    type: str = "outpatient"
     regional_exam: Optional[Any] = None
     structured_auxiliary_exam: Optional[Any] = None
     timeline_events: Optional[Any] = None
@@ -823,8 +880,16 @@ class CasePoolItem(BaseModel):
     reviewed_at: Optional[str] = None
     generated_by: Optional[str] = None
     created_at: Optional[str] = None
+    case: str = ""
+    disease: str = ""
+    key_info: str = ""
+    fixed_prompt: str = ""
+    fixed_scoring: str = ""
+    department: str = "outpatient"
+    emergency_data: Optional[Any] = None
+    final_diagnosis: str = ""
 
-    @field_validator('regional_exam', 'structured_auxiliary_exam', 'timeline_events', mode='before')
+    @field_validator('regional_exam', 'structured_auxiliary_exam', 'timeline_events', 'emergency_data', mode='before')
     @classmethod
     def _parse_json_fields(cls, v):
         if v is None:
@@ -882,6 +947,14 @@ class CasePoolUpdateRequest(BaseModel):
     regional_exam: Optional[Union[Dict[str, Any], str, None]] = None
     structured_auxiliary_exam: Optional[Union[Dict[str, Any], str, None]] = None
     timeline_events: Optional[Union[List[Dict[str, Any]], str, None]] = None
+    case: Optional[str] = None
+    disease: Optional[str] = None
+    key_info: Optional[str] = None
+    fixed_prompt: Optional[str] = None
+    fixed_scoring: Optional[str] = None
+    department: Optional[str] = None
+    emergency_data: Optional[Union[Dict[str, Any], str, None]] = None
+    final_diagnosis: Optional[str] = None
 
 class CasePoolBatchReviewRequest(BaseModel):
     ids: List[str]
@@ -974,7 +1047,9 @@ class OutpatientRecordData(BaseModel):
     physical_exam: str = ""
     auxiliary_exam: str = ""
     diagnosis: str = ""
-    orders: str = ""
+    orders_medication: str = ""
+    orders_exam: str = ""
+    orders_advice: str = ""
 
 class SaveOutpatientRecordRequest(BaseModel):
     user_id: str

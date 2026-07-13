@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, Suspense } from 'react'
-import type { User, PatientCase, EmergencyPhase, StructuredAuxiliaryExam } from '../types'
-import { useVSPSession } from '../hooks/useVSPSession'
-import BriefScreen from './BriefScreen'
+import type { User, PatientCase, EmergencyPhase, StructuredAuxiliaryExam, EmergencyRecord } from '../types'
+import { useSession } from '../hooks/useSession'
+
 import TriageScreen from './TriageScreen'
 import ABCDEOverlay from './ABCDEOverlay'
 import DispositionSelector from './DispositionSelector'
@@ -10,19 +10,24 @@ import BodyExamOverlay from './BodyExamOverlay'
 import AuxiliaryExamOverlay from './AuxiliaryExamOverlay'
 import EvaluationModal from './EvaluationModal'
 import {
-  fetchEmergencyCases,
   submitEmergencyTriage,
   submitEmergencyABCDE,
   submitEmergencyDisposition,
   saveEmergencySession,
+  saveEmergencyRecord,
+  getEmergencyRecord,
   getEmergencyEvaluation,
   getEmergencyActionFeedback,
   appendMessage,
+  getEmergencyProgress,
+  getEmergencyWeek,
+  emergencyPopulateQueue,
+  emergencyScheduleNext,
 } from '../api/client'
 import {
   Mic, MicOff, Play, Square, FileText, MessageSquare, ArrowLeft,
-  Activity, FlaskConical, Stethoscope, Clock, Zap, AlertCircle, CheckCircle2,
-  Eye,
+  Activity, FlaskConical, Stethoscope, Clock, Timer, Zap, AlertCircle, CheckCircle2,
+  Eye, ClipboardList,
 } from 'lucide-react'
 import { Canvas } from '@react-three/fiber'
 import { ClinicScene, EmergencyRoomScene, SceneCamera } from './three'
@@ -40,7 +45,6 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
   const staffId = user?.staff_id || ''
 
   const [phase, setPhase] = useState<EmergencyPhase>('room')
-  const [cases, setCases] = useState<PatientCase[]>([])
   const [selectedCase, setSelectedCase] = useState<PatientCase | null>(null)
   const [triageResult, setTriageResult] = useState<string | null>(null)
   const [abcdeResult, setAbcdeResult] = useState<Record<string, string[]> | null>(null)
@@ -63,8 +67,71 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
   }>>({})
   const [actionInput, setActionInput] = useState('')
   const [vitalsOverride, setVitalsOverride] = useState<Partial<import('../types').Vitals>>({})
+  const [activeRecordTab, setActiveRecordTab] = useState<'dialog' | 'record'>('dialog')
+  const [emergencyRecord, setEmergencyRecord] = useState<EmergencyRecord>({
+    arrival_mode: '',
+    chief_complaint: '',
+    present_illness: '',
+    triage_level: '',
+    abcde_summary: '',
+    physical_exam: '',
+    auxiliary_exam: '',
+    diagnosis: '',
+    emergency_orders: '',
+    timeline_events: '',
+    disposition: '',
+    outcome: '',
+  })
 
+  // ── Scheduling state ──
+  const [emergencyProgress, setEmergencyProgress] = useState<{
+    current_week: number;
+    current_day: number;
+    completed_count: number;
+  }>({ current_week: 1, current_day: 1, completed_count: 0 })
+  const [emergencyWeekState, setEmergencyWeekState] = useState<{
+    daily_patients: Record<string, string[]>;
+    completed_patients: string[];
+  }>({ daily_patients: {}, completed_patients: [] })
+  const [dailyCases, setDailyCases] = useState<import('../types').GeneratedCase[]>([])
+  const [isLoadingQueue, setIsLoadingQueue] = useState(false)
   const dialogContentRef = useRef<HTMLDivElement | null>(null)
+
+  // ── Helper: GeneratedCase → PatientCase (parsing emergency_data) ──
+  const toPatientCase = useCallback((c: import('../types').GeneratedCase): PatientCase => {
+    let emergencyData: Record<string, unknown> = {}
+    if (c.emergency_data) {
+      if (typeof c.emergency_data === 'string') {
+        try { emergencyData = JSON.parse(c.emergency_data) } catch {}
+      } else {
+        emergencyData = c.emergency_data as Record<string, unknown>
+      }
+    }
+    const triageInfo = emergencyData.triage_info as Record<string, unknown> | undefined
+    const chiefComplaint = triageInfo?.chief_complaint as string || c.chief_complaint
+    return {
+      id: c.id,
+      name: c.patient_name,
+      patient_name: c.patient_name,
+      gender: c.gender,
+      age: c.age,
+      chief_complaint: chiefComplaint,
+      description: chiefComplaint,
+      prompt: c.prompt,
+      scoring: c.scoring,
+      voice: c.voice,
+      avatar: c.avatar,
+      triage_info: emergencyData.triage_info as PatientCase['triage_info'],
+      golden_time: emergencyData.golden_time as PatientCase['golden_time'],
+      abcde_baseline: emergencyData.abcde_baseline as PatientCase['abcde_baseline'],
+      timeline_events: emergencyData.timeline_events as PatientCase['timeline_events'],
+      delayed_tests: emergencyData.delayed_tests as PatientCase['delayed_tests'],
+      instant_tests: emergencyData.instant_tests as PatientCase['instant_tests'],
+      disposition_options: emergencyData.disposition_options as PatientCase['disposition_options'],
+      regional_exam: c.regional_exam,
+      structured_auxiliary_exam: c.structured_auxiliary_exam,
+    } as PatientCase
+  }, [])
   const pendingTestsRef = useRef(pendingTests)
   pendingTestsRef.current = pendingTests
   const triggeredTimelineRef = useRef<Set<string>>(new Set())
@@ -91,7 +158,7 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
     toggleListening,
     generateEvaluation,
     clearSessionState,
-  } = useVSPSession({
+  } = useSession({
     userName: name,
     staffId,
     selectedCase,
@@ -99,21 +166,33 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
     getElapsedMinutes: () => elapsedMinutes,
   })
 
-  // ── Load cases ──
+  // ── Load emergency scheduling state ──
   useEffect(() => {
-    fetchCases()
-  }, [])
+    if (!staffId) return
+    loadEmergencySchedule()
+  }, [staffId])
 
-  const fetchCases = async () => {
+  const loadEmergencySchedule = async () => {
     try {
-      const res = await fetchEmergencyCases()
-      setCases(res.cases)
-      const hasSaved = staffId && localStorage.getItem(`vsp_emergency_state_${staffId}`)
-      if (res.cases.length > 0 && !hasSaved) {
-        setSelectedCase(res.cases[0])
+      const [progressRes, weekRes] = await Promise.all([
+        getEmergencyProgress(staffId),
+        getEmergencyWeek(staffId),
+      ])
+      if (progressRes.success && progressRes.progress) {
+        setEmergencyProgress({
+          current_week: progressRes.progress.current_week,
+          current_day: progressRes.progress.current_day,
+          completed_count: progressRes.progress.completed_count,
+        })
+      }
+      if (weekRes.success && weekRes.week_state) {
+        setEmergencyWeekState({
+          daily_patients: weekRes.week_state.daily_patients,
+          completed_patients: weekRes.week_state.completed_patients,
+        })
       }
     } catch (error) {
-      console.error('获取急诊病例失败:', error)
+      console.error('加载急诊排班失败:', error)
     }
   }
 
@@ -137,37 +216,39 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
 
   // ── Restore state from localStorage ──
   useEffect(() => {
-    if (!staffId || cases.length === 0) return
+    if (!staffId) return
     const raw = localStorage.getItem(`vsp_emergency_state_${staffId}`)
     if (!raw) return
     try {
       const saved = JSON.parse(raw)
-      const matchedCase = cases.find(c => String(c.id) === saved.selectedCaseId)
-      if (!matchedCase) return
-      setSelectedCase(matchedCase)
-      const hasProgress = saved.phase !== 'room' || saved.triageResult || saved.abcdeResult || (saved.messages?.length > 0)
       // 如果上次会话已结束，清除旧状态，从头开始
       if (saved.hasEndedEncounter) {
         localStorage.removeItem(`vsp_emergency_state_${staffId}`)
         return
       }
-      if (hasProgress) {
-        setPhase(saved.phase || 'room')
-        setTriageResult(saved.triageResult ?? null)
-        setAbcdeResult(saved.abcdeResult ?? null)
-        setElapsedMinutes(saved.elapsedMinutes || 0)
-        setPendingTests(saved.pendingTests || [])
-        setDeliveredTests(saved.deliveredTests || [])
-        setHasRestarted(saved.hasRestarted || false)
-        setHasEndedEncounter(false)
-        if (saved.messages?.length) {
-          setMessages(saved.messages)
+      const hasProgress = saved.phase !== 'room' || saved.triageResult || saved.abcdeResult || (saved.messages?.length > 0)
+      if (hasProgress && saved.selectedCaseId) {
+        // 尝试从 dailyCases 中恢复；dailyCases 尚未加载（reload 初期）时暂不恢复 phase，避免空白页
+        const matchedCase = dailyCases.find(c => String(c.id) === saved.selectedCaseId)
+        if (matchedCase) {
+          setSelectedCase(toPatientCase(matchedCase))
+          setPhase(saved.phase || 'room')
+          setTriageResult(saved.triageResult ?? null)
+          setAbcdeResult(saved.abcdeResult ?? null)
+          setElapsedMinutes(saved.elapsedMinutes || 0)
+          setPendingTests(saved.pendingTests || [])
+          setDeliveredTests(saved.deliveredTests || [])
+          setHasRestarted(saved.hasRestarted || false)
+          setHasEndedEncounter(false)
+          if (saved.messages?.length) {
+            setMessages(saved.messages)
+          }
         }
       }
     } catch (e) {
       console.error('恢复急诊状态失败:', e)
     }
-  }, [staffId, cases])
+  }, [staffId, dailyCases])
 
   // ── Auto scroll dialog ──
   useEffect(() => {
@@ -176,14 +257,15 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
     }
   }, [messages])
 
-  // ── Elapsed time timer ──
+  // ── Elapsed time timer（从接诊分诊起全程计时，用于黄金时间倒计时）──
   useEffect(() => {
-    if (phase !== 'encounter' || !isSessionActive) return
+    if (!selectedCase || hasEndedEncounter) return
+    if (phase === 'room' || phase === 'daily_queue') return
     const timer = setInterval(() => {
       setElapsedMinutes(prev => prev + 1)
     }, TIME_SCALE_MS)
     return () => clearInterval(timer)
-  }, [phase, isSessionActive])
+  }, [phase, selectedCase, hasEndedEncounter])
 
   // ── Delayed test delivery ──
   useEffect(() => {
@@ -274,13 +356,6 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
   }, [messages, elapsedMinutes, triageResult, abcdeResult, pendingTests, phase, staffId, selectedCase, sessionId])
 
   // ── Handlers ──
-  const handleSelectCase = (c: PatientCase) => {
-    if (!isSessionActive) {
-      setSelectedCase(c)
-      setVitalsOverride({})
-    }
-  }
-
   const handleSubmitTriage = async (level: string) => {
     setTriageResult(level)
     if (staffId && selectedCase) {
@@ -290,7 +365,7 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
         triage_level: level,
       })
     }
-    setPhase('brief')
+    setPhase('abcde')
   }
 
   const handleSubmitABCDE = async (data: Record<string, string[]>) => {
@@ -333,6 +408,12 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
         case_id: String(selectedCase.id),
         disposition_ids: ids,
       })
+      // 自动填入处置选择到病历
+      const labels = ids.map(id => {
+        const opt = selectedCase.disposition_options?.find(o => o.id === id)
+        return opt?.label || id
+      }).join('、')
+      setEmergencyRecord(prev => ({ ...prev, disposition: labels }))
     }
     setDispositionOpen(false)
     await generateEvaluation({
@@ -345,6 +426,32 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
         ])
       )
     })
+    // 标记为已完成并返回队列
+    if (staffId && selectedCase) {
+      const caseId = String(selectedCase.id)
+      setEmergencyWeekState(prev => ({
+        ...prev,
+        completed_patients: [...prev.completed_patients, caseId],
+      }))
+      setEmergencyProgress(prev => ({
+        ...prev,
+        completed_count: prev.completed_count + 1,
+      }))
+      // 清除当前会话状态
+      setSelectedCase(null)
+      setTriageResult(null)
+      setAbcdeResult(null)
+      setElapsedMinutes(0)
+      setPendingTests([])
+      setDeliveredTests([])
+      setHasRestarted(false)
+      setHasEndedEncounter(false)
+      setMessages([])
+      setVitalsOverride({})
+      setCriticalActionStates({})
+      clearSessionState()
+    }
+    setPhase('daily_queue')
   }
 
   const handleSubmitAction = useCallback(async () => {
@@ -420,6 +527,49 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
     }
   }, [selectedCase, elapsedMinutes, deliveredTests])
 
+  // ── Load emergency record ──
+  const loadEmergencyRecord = useCallback(async (caseId: string) => {
+    if (!staffId) return
+    try {
+      const res = await getEmergencyRecord(staffId, caseId)
+      if (res.success && res.record) {
+        setEmergencyRecord(res.record)
+      }
+    } catch (e) {
+      console.error('加载急诊病历失败:', e)
+    }
+  }, [staffId])
+
+  // ── Auto-populate record fields when entering encounter ──
+  useEffect(() => {
+    if (phase !== 'encounter' || !selectedCase) return
+    setEmergencyRecord(prev => ({
+      ...prev,
+      arrival_mode: selectedCase.triage_info?.arrival_mode || prev.arrival_mode,
+      chief_complaint: selectedCase.triage_info?.chief_complaint || selectedCase.description || prev.chief_complaint,
+      triage_level: triageResult || prev.triage_level,
+      abcde_summary: abcdeResult
+        ? Object.entries(abcdeResult).map(([key, items]) =>
+            `${key.toUpperCase()}: ${items.join('、')}`
+          ).join('\n')
+        : prev.abcde_summary,
+    }))
+    if (selectedCase.id) loadEmergencyRecord(String(selectedCase.id))
+  }, [phase, selectedCase?.id])
+
+  // ── Auto-save emergency record ──
+  useEffect(() => {
+    if (!staffId || !selectedCase || phase !== 'encounter') return
+    const timer = setTimeout(() => {
+      saveEmergencyRecord({
+        user_id: staffId,
+        case_id: String(selectedCase.id),
+        record: emergencyRecord,
+      }).catch(e => console.error('自动保存急诊病历失败:', e))
+    }, 2000)
+    return () => clearTimeout(timer)
+  }, [emergencyRecord, phase, staffId, selectedCase?.id])
+
   // ── Filter auxiliary exam for instant / delayed tests ──
   const getFilteredAuxExam = useCallback((): StructuredAuxiliaryExam | null | undefined => {
     if (!selectedCase?.structured_auxiliary_exam) return selectedCase?.structured_auxiliary_exam
@@ -494,29 +644,145 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
 
   // ── Breadcrumbs ──
   const breadcrumbs = ['急诊']
-  if (phase === 'triage') breadcrumbs.push('预检分诊')
-  if (phase === 'brief') breadcrumbs.push('预检分诊', '病历摘要')
-  if (phase === 'abcde') breadcrumbs.push('预检分诊', '病历摘要', 'ABCDE评估')
-  if (phase === 'encounter') breadcrumbs.push('预检分诊', '病历摘要', 'ABCDE评估', '问诊处置')
-  if (phase === 'disposition') breadcrumbs.push('预检分诊', '病历摘要', 'ABCDE评估', '问诊处置', '最终处置')
+  if (phase === 'daily_queue') breadcrumbs.push('本周排班')
+  if (phase === 'triage') breadcrumbs.push('本周排班', '预检分诊')
+  if (phase === 'abcde') breadcrumbs.push('本周排班', '预检分诊', 'ABCDE评估')
+  if (phase === 'encounter') breadcrumbs.push('本周排班', '预检分诊', 'ABCDE评估', '问诊处置')
+  if (phase === 'disposition') breadcrumbs.push('本周排班', '预检分诊', 'ABCDE评估', '问诊处置', '最终处置')
+
+  // ── Helpers for week calendar ──
+  const dayLabels = ['周一', '周二', '周三', '周四', '周五']
+  const getDayPatients = (day: number): string[] => {
+    const d = emergencyWeekState.daily_patients[String(day)]
+    return d || []
+  }
+  const isDayCompleted = (day: number): boolean => {
+    const patients = getDayPatients(day)
+    return patients.length > 0 && patients.every(pid => emergencyWeekState.completed_patients.includes(pid))
+  }
+
+  // ── Handle day click ──
+  const handleSelectDay = async (day: number) => {
+    const patients = getDayPatients(day)
+    // 先进入 daily_queue 页面
+    setPhase('daily_queue')
+    setEmergencyProgress(prev => ({ ...prev, current_day: day }))
+    if (patients.length === 0) {
+      // 填充队列
+      setIsLoadingQueue(true)
+      try {
+        const res = await emergencyPopulateQueue({
+          user_id: staffId,
+          week: emergencyProgress.current_week,
+          day,
+        })
+        if (res.success && res.cases) {
+          setDailyCases(res.cases)
+          setEmergencyWeekState(prev => ({
+            ...prev,
+            daily_patients: { ...prev.daily_patients, [String(day)]: res.cases.map(c => String(c.id)) },
+          }))
+        } else {
+          alert(res.message || '获取急诊患者失败')
+        }
+      } catch (e) {
+        console.error('填充急诊队列失败:', e)
+        alert('获取急诊患者失败，请稍后重试')
+      }
+      setIsLoadingQueue(false)
+    } else {
+      // 已有患者：只显示概览，用户选择后调用 schedule_next
+      setDailyCases([])
+    }
+  }
+
+  // ── Start next patient from daily queue ──
+  const handleStartNextPatient = async () => {
+    setIsLoadingQueue(true)
+    try {
+      const res = await emergencyScheduleNext({ user_id: staffId })
+      if (res.success && res.case) {
+        setSelectedCase(toPatientCase(res.case))
+        setElapsedMinutes(0)
+        // 恢复该患者已保存的分诊/ABCDE 结果（只评一次，退出重进保留）
+        let restoredPhase = 'triage'
+        try {
+          const raw = localStorage.getItem(`vsp_emergency_state_${staffId}`)
+          if (raw) {
+            const saved = JSON.parse(raw)
+            if (saved.selectedCaseId && String(saved.selectedCaseId) === String(res.case.id)) {
+              setTriageResult(saved.triageResult ?? null)
+              setAbcdeResult(saved.abcdeResult ?? null)
+              if (saved.messages?.length) setMessages(saved.messages)
+              if (saved.phase && saved.phase !== 'triage') restoredPhase = saved.phase
+            }
+          }
+        } catch {
+          // 恢复失败则进入分诊，不影响接诊
+        }
+        setPhase(restoredPhase)
+      } else {
+        alert(res.message || '没有更多患者')
+      }
+    } catch (e) {
+      console.error('调度下一位急诊患者失败:', e)
+      alert('调度患者失败，请稍后重试')
+    }
+    setIsLoadingQueue(false)
+  }
 
   return (
     <div style={{ fontFamily: 'var(--toon-font)' }}>
-      {/* Top breadcrumb */}
-      <div className="toon-breadcrumb" style={{ margin: '12px 24px' }}>
-        {breadcrumbs.map((crumb, i) => (
-          <span key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {i > 0 && <span className="toon-breadcrumb-sep">/</span>}
-            <span className={i === breadcrumbs.length - 1 ? 'toon-breadcrumb-current' : ''}>
-              {crumb}
+      {/* Top breadcrumb + 计时/倒计时 */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, margin: '12px 24px' }}>
+        <div className="toon-breadcrumb">
+          {breadcrumbs.map((crumb, i) => (
+            <span key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {i > 0 && <span className="toon-breadcrumb-sep">/</span>}
+              <span className={i === breadcrumbs.length - 1 ? 'toon-breadcrumb-current' : ''}>
+                {crumb}
+              </span>
             </span>
-          </span>
-        ))}
+          ))}
+        </div>
+        {selectedCase && (phase === 'triage' || phase === 'abcde' || phase === 'encounter' || phase === 'disposition') && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px',
+              borderRadius: 'var(--toon-radius-sm)',
+              background: isGoldenExpired ? '#fee2e2' : '#f3f4f6',
+              border: `2px solid ${isGoldenExpired ? '#ef4444' : 'var(--toon-border)'}`,
+            }}>
+              <Clock size={14} color={isGoldenExpired ? '#dc2626' : 'var(--toon-text-light)'} />
+              <span style={{ fontSize: 12, fontWeight: 800, color: isGoldenExpired ? '#dc2626' : 'var(--toon-text)' }}>
+                已耗时 {elapsedMinutes} 分钟
+              </span>
+            </div>
+            {goldenTime && (
+              (() => {
+                const remaining = Math.max(0, goldenTime.window_minutes - elapsedMinutes)
+                return (
+                  <div style={{
+                    display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px',
+                    borderRadius: 'var(--toon-radius-sm)',
+                    background: remaining <= 0 ? '#fee2e2' : '#eff6ff',
+                    border: `2px solid ${remaining <= 0 ? '#ef4444' : '#3b82f6'}`,
+                  }}>
+                    <Timer size={14} color={remaining <= 0 ? '#dc2626' : '#2563eb'} />
+                    <span style={{ fontSize: 12, fontWeight: 800, color: remaining <= 0 ? '#dc2626' : '#1e40af' }}>
+                      剩余 {remaining} 分钟
+                    </span>
+                  </div>
+                )
+              })()
+            )}
+          </div>
+        )}
       </div>
 
-      {/* ========== ROOM: Case selection ========== */}
+      {/* ========== ROOM: Weekly calendar ========== */}
       {phase === 'room' && (
-        <div style={{ padding: '24px', maxWidth: 1100, margin: '0 auto' }}>
+        <div style={{ padding: '24px', maxWidth: 900, margin: '0 auto' }}>
           {onBack && (
             <div style={{ marginBottom: 16 }}>
               <button className="toon-btn toon-btn-ghost" onClick={onBack}>
@@ -528,68 +794,213 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
             <Zap size={24} color="#dc3545" />
             <h2 style={{ fontSize: 20, margin: 0, color: '#dc3545', fontWeight: 800, fontFamily: 'var(--toon-font-display)' }}>
-              选择急诊病例
+              急诊排班 — 第 {emergencyProgress.current_week} 周
             </h2>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
-            {cases.map((c) => (
-              <div
-                key={c.id}
-                onClick={() => handleSelectCase(c)}
-                style={{
-                  border: `3px solid ${selectedCase?.id === c.id ? '#dc3545' : 'var(--toon-border)'}`,
-                  borderRadius: 'var(--toon-radius)',
-                  padding: 16,
-                  cursor: 'pointer',
-                  background: selectedCase?.id === c.id ? '#fdecea' : '#fff',
-                  transition: 'all 0.15s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                  boxShadow: selectedCase?.id === c.id ? 'var(--toon-shadow)' : 'var(--toon-shadow-sm)',
-                  transform: selectedCase?.id === c.id ? 'translateY(-2px)' : 'none',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
-                  <div className="toon-avatar" style={{ width: 44, height: 44 }}>
-                    {c.avatar ? (
-                      <img src={`data:image/jpeg;base64,${c.avatar}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    ) : (
-                      <span style={{ fontSize: 18 }}>🧑</span>
-                    )}
+          <p style={{ fontSize: 14, color: 'var(--toon-text-light)', fontWeight: 600, marginBottom: 20 }}>
+            选择工作日开始急诊接诊。每天可接诊最多 4 位急诊患者。
+          </p>
+          <div style={{
+            display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 12,
+          }}>
+            {[1, 2, 3, 4, 5].map(day => {
+              const patients = getDayPatients(day)
+              const completed = isDayCompleted(day)
+              const hasPatients = patients.length > 0
+              return (
+                <div
+                  key={day}
+                  onClick={() => {
+                    if (isLoadingQueue) return
+                    handleSelectDay(day)
+                  }}
+                  style={{
+                    border: `3px solid ${completed ? '#86efac' : hasPatients ? '#fca5a5' : 'var(--toon-border)'}`,
+                    borderRadius: 'var(--toon-radius)',
+                    padding: 20,
+                    cursor: isLoadingQueue ? 'wait' : 'pointer',
+                    background: completed ? '#f0fdf4' : hasPatients ? '#fff5f5' : '#fff',
+                    transition: 'all 0.15s ease',
+                    boxShadow: 'var(--toon-shadow-sm)',
+                    textAlign: 'center',
+                    minHeight: 120,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    gap: 8,
+                    opacity: isLoadingQueue ? 0.6 : 1,
+                  }}
+                >
+                  <div style={{
+                    fontSize: 13, fontWeight: 800, color: 'var(--toon-text-light)',
+                    fontFamily: 'var(--toon-font-display)',
+                  }}>
+                    {dayLabels[day - 1]}
                   </div>
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: 18, fontFamily: 'var(--toon-font)', color: 'var(--toon-text)' }}>
-                      {c.patient_name || c.name}
+                  {isLoadingQueue ? (
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--toon-text-light)' }}>加载中...</div>
+                  ) : completed ? (
+                    <div style={{
+                      display: 'flex', alignItems: 'center', gap: 6,
+                      color: '#166534', fontWeight: 800, fontSize: 14,
+                    }}>
+                      <CheckCircle2 size={16} />
+                      已完成
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--toon-text-light)', marginTop: 4, fontWeight: 700 }}>
-                      {c.gender === 'male' ? '男' : c.gender === 'female' ? '女' : '未知性别'}
-                      {c.age ? ` · ${c.age}岁` : ''}
+                  ) : hasPatients ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'center' }}>
+                      <span style={{ fontSize: 20, fontWeight: 800, color: '#dc3545' }}>
+                        {patients.length}
+                      </span>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--toon-text-light)' }}>
+                        位患者
+                      </span>
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--toon-text)', marginTop: 2, fontWeight: 700 }}>
-                      {c.triage_info?.chief_complaint || c.description || '未知主诉'}
+                  ) : (
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--toon-text-light)' }}>
+                      点击选择
                     </div>
-                  </div>
+                  )}
                 </div>
-                {c.triage_info && (
-                  <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
-                    <span className="toon-badge" style={{ background: '#fff3cd', color: '#856404', border: '2px solid #ffc107', fontSize: 11 }}>
-                      {c.triage_info.arrival_mode}
-                    </span>
-                  </div>
-                )}
-              </div>
-            ))}
+              )
+            })}
           </div>
+          <div style={{
+            marginTop: 24, padding: 14,
+            background: '#f8f9fa', border: '2px solid var(--toon-border)',
+            borderRadius: 'var(--toon-radius)', fontSize: 13, fontWeight: 600,
+            color: 'var(--toon-text-light)', lineHeight: 1.6,
+          }}>
+            已完成 {emergencyProgress.completed_count} 位急诊患者
+          </div>
+        </div>
+      )}
 
-          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 28, gap: 12 }}>
-            <button
-              className="toon-btn toon-btn-primary"
-              disabled={!selectedCase}
-              onClick={() => selectedCase && setPhase('triage')}
-              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 32px', fontSize: 16, background: '#dc3545', borderColor: '#dc3545', opacity: selectedCase ? 1 : 0.5 }}
-            >
-              <Play size={20} />
-              开始预检分诊
+      {/* ========== DAILY QUEUE ========== */}
+      {phase === 'daily_queue' && (
+        <div style={{ padding: '24px', maxWidth: 900, margin: '0 auto' }}>
+          <div style={{ marginBottom: 16 }}>
+            <button className="toon-btn toon-btn-ghost" onClick={() => setPhase('room')}>
+              <ArrowLeft size={16} />
+              返回排班
             </button>
           </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
+            <Zap size={24} color="#dc3545" />
+            <h2 style={{ fontSize: 20, margin: 0, color: '#dc3545', fontWeight: 800, fontFamily: 'var(--toon-font-display)' }}>
+              {dayLabels[(emergencyProgress.current_day || 1) - 1]} — 急诊患者列表
+            </h2>
+          </div>
+
+          {dailyCases.length === 0 ? (
+            <div style={{
+              textAlign: 'center', padding: 40,
+              border: '3px dashed var(--toon-border)',
+              borderRadius: 'var(--toon-radius)',
+              background: '#fafafa',
+            }}>
+              {(() => {
+                const todayIds = getDayPatients(emergencyProgress.current_day)
+                const hasUncompleted = todayIds.some(pid => !emergencyWeekState.completed_patients.includes(pid))
+                return (
+                  <>
+                    <p style={{ fontSize: 15, color: 'var(--toon-text-light)', fontWeight: 700, marginBottom: 16 }}>
+                      {todayIds.length === 0
+                        ? '暂无急诊患者，请从病例池导入'
+                        : hasUncompleted
+                          ? '已有患者等待接诊'
+                          : '当天患者已全部完成'}
+                    </p>
+                    {hasUncompleted ? (
+                      <button
+                        className="toon-btn toon-btn-primary"
+                        onClick={handleStartNextPatient}
+                        disabled={isLoadingQueue}
+                        style={{ background: '#dc3545', borderColor: '#dc3545', display: 'flex', alignItems: 'center', gap: 8, margin: '0 auto' }}
+                      >
+                        <Play size={18} />
+                        {isLoadingQueue ? '加载中...' : '接诊下一位患者'}
+                      </button>
+                    ) : todayIds.length === 0 ? (
+                      <button
+                        className="toon-btn toon-btn-primary"
+                        onClick={() => handleSelectDay(emergencyProgress.current_day)}
+                        disabled={isLoadingQueue}
+                        style={{ background: '#dc3545', borderColor: '#dc3545', display: 'flex', alignItems: 'center', gap: 8, margin: '0 auto' }}
+                      >
+                        <Activity size={18} />
+                        {isLoadingQueue ? '导入中...' : '导入4位急诊患者'}
+                      </button>
+                    ) : (
+                      <p style={{ fontSize: 14, fontWeight: 800, color: '#166534' }}>
+                        <CheckCircle2 size={18} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                        所有工作已完成，请返回排班选择下一天
+                      </p>
+                    )}
+                  </>
+                )
+              })()}
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 14 }}>
+              {dailyCases.map((c) => (
+                <div
+                  key={c.id}
+                  onClick={() => {
+                    setSelectedCase(toPatientCase(c))
+                    setPhase('triage')
+                  }}
+                  style={{
+                    border: '3px solid var(--toon-border)',
+                    borderRadius: 'var(--toon-radius)',
+                    padding: 16,
+                    cursor: 'pointer',
+                    background: '#fff',
+                    transition: 'all 0.15s cubic-bezier(0.34, 1.56, 0.64, 1)',
+                    boxShadow: 'var(--toon-shadow-sm)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
+                    <div className="toon-avatar" style={{ width: 40, height: 40 }}>
+                      {c.avatar ? (
+                        <img src={`data:image/jpeg;base64,${c.avatar}`} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        <span style={{ fontSize: 16 }}>🧑</span>
+                      )}
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: 16, fontFamily: 'var(--toon-font)', color: 'var(--toon-text)' }}>
+                        {c.patient_name}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--toon-text-light)', marginTop: 2, fontWeight: 700 }}>
+                        {c.gender === 'male' ? '男' : c.gender === 'female' ? '女' : ''}
+                        {c.age ? ` · ${c.age}岁` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--toon-text)', lineHeight: 1.4, marginBottom: 8 }}>
+                    {c.chief_complaint || '未知主诉'}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <span className="toon-badge" style={{ background: '#fee2e2', color: '#991b1b', border: '2px solid #fca5a5', fontSize: 11 }}>
+                      急诊
+                    </span>
+                  </div>
+                  <div style={{ marginTop: 12, textAlign: 'center' }}>
+                    <span style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 6,
+                      padding: '6px 16px', borderRadius: 999,
+                      background: '#dc3545', color: '#fff', fontWeight: 800, fontSize: 13,
+                    }}>
+                      <Play size={14} />
+                      开始接诊
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -598,31 +1009,52 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
         <TriageScreen
           selectedCase={selectedCase}
           onSubmitTriage={handleSubmitTriage}
-          onBack={() => setPhase('room')}
+          onBack={() => setPhase('daily_queue')}
           submittedLevel={triageResult}
-        />
-      )}
-
-      {/* ========== BRIEF ========== */}
-      {phase === 'brief' && selectedCase && (
-        <BriefScreen
-          selectedCase={selectedCase}
-          mode="emergency"
-          onEnterEncounter={() => setPhase('abcde')}
-          onBack={() => setPhase('triage')}
-          triageResult={triageResult}
         />
       )}
 
       {/* ========== ABCDE ========== */}
       {phase === 'abcde' && selectedCase && (
-        <ABCDEOverlay
-          abcdeBaseline={selectedCase.abcde_baseline}
-          onSubmit={handleSubmitABCDE}
-          onClose={() => setPhase('brief')}
-          initialSelections={abcdeResult}
-          isSubmitted={!!abcdeResult}
-        />
+        <>
+          {/* 病例摘要头部 */}
+          <div style={{ padding: '16px 24px 0', maxWidth: 900, margin: '0 auto' }}>
+            <div style={{
+              background: '#fff', border: '3px solid var(--toon-border)',
+              borderRadius: 'var(--toon-radius)', padding: '12px 16px',
+              boxShadow: 'var(--toon-shadow-sm)', marginBottom: 12,
+              display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap',
+            }}>
+              <span style={{ fontWeight: 800, fontSize: 18, fontFamily: 'var(--toon-font-display)', color: 'var(--toon-text)' }}>
+                {selectedCase.patient_name || selectedCase.name}
+              </span>
+              {selectedCase.gender && (
+                <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--toon-text-light)' }}>
+                  {selectedCase.gender === 'male' ? '男' : selectedCase.gender === 'female' ? '女' : selectedCase.gender}
+                  {selectedCase.age ? ` · ${selectedCase.age}岁` : ''}
+                </span>
+              )}
+              <span style={{
+                fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 999,
+                background: triageResult?.startsWith('I') || triageResult?.startsWith('II') ? '#fee2e2' : '#f0fdf4',
+                color: triageResult?.startsWith('I') || triageResult?.startsWith('II') ? '#991b1b' : '#166534',
+                border: '2px solid currentColor',
+              }}>
+                {triageResult || '待分诊'}
+              </span>
+              <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--toon-text)', flex: 1, minWidth: 200 }}>
+                {selectedCase.triage_info?.chief_complaint || selectedCase.description || ''}
+              </span>
+            </div>
+          </div>
+          <ABCDEOverlay
+            abcdeBaseline={selectedCase.abcde_baseline}
+            onSubmit={handleSubmitABCDE}
+            onClose={() => setPhase('triage')}
+            initialSelections={abcdeResult}
+            isSubmitted={!!abcdeResult}
+          />
+        </>
       )}
 
       {/* ========== ENCOUNTER ========== */}
@@ -630,7 +1062,7 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
         <div style={{ padding: '16px 24px' }}>
           {/* Toolbar */}
           <div style={{ display: 'flex', gap: 12, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-            <button className="toon-btn toon-btn-ghost" onClick={() => setPhase('brief')} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button className="toon-btn toon-btn-ghost" onClick={() => setPhase('abcde')} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <ArrowLeft size={16} /> 返回
             </button>
             {!hasEndedEncounter && (
@@ -927,36 +1359,205 @@ export default function EmergencyMode({ user, onBack }: EmergencyModeProps) {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
-              {/* Dialog history */}
+              {/* Tab switcher */}
               <div style={{
-                border: '3px solid var(--toon-border)', borderRadius: 'var(--toon-radius)',
-                padding: 12, display: 'flex', flexDirection: 'column', background: '#fff',
-                boxShadow: 'var(--toon-shadow-sm)', flex: 1, minHeight: 0,
+                display: 'flex', gap: 4, flexShrink: 0,
+                background: 'var(--toon-accent)', borderRadius: 'var(--toon-radius)',
+                padding: 4, border: '3px solid var(--toon-border)',
               }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 800, marginBottom: 8, color: 'var(--toon-text)', fontFamily: 'var(--toon-font)' }}>
-                  <MessageSquare size={18} />
+                <button
+                  onClick={() => setActiveRecordTab('dialog')}
+                  style={{
+                    flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                    padding: '9px 12px', fontSize: 13, fontWeight: 800,
+                    fontFamily: 'var(--toon-font)',
+                    border: activeRecordTab === 'dialog' ? '2px solid #1e3a8a' : '2px solid transparent',
+                    borderRadius: 'var(--toon-radius-sm)',
+                    background: activeRecordTab === 'dialog'
+                      ? 'linear-gradient(135deg, #1e40af 0%, #3b82f6 100%)'
+                      : 'transparent',
+                    color: activeRecordTab === 'dialog' ? '#fff' : 'var(--toon-text-light)',
+                    cursor: 'pointer',
+                    boxShadow: activeRecordTab === 'dialog' ? '0 3px 8px rgba(30,64,175,0.35)' : 'none',
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  <MessageSquare size={15} />
                   完整对话
-                </label>
-                <div ref={dialogContentRef} style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
-                  {messages.map((msg, index) => (
-                    <div
-                      key={index}
-                      className={`toon-message ${msg.is_action ? 'toon-message-action' : msg.is_nurse ? 'toon-message-nurse' : msg.role === 'user' ? 'toon-message-user' : msg.role === 'system' ? 'toon-message-system' : 'toon-message-assistant'}`}
-                    >
-                      {msg.role !== 'system' && (
-                        <span className={`toon-message-role ${msg.role === 'user' ? 'toon-message-role-user' : msg.is_nurse ? 'toon-message-role-nurse' : 'toon-message-role-assistant'}`}>
-                          {msg.is_action ? '【处置】' : msg.role === 'user' ? '医生' : msg.is_nurse ? '护士' : '患者'}
-                          {msg.elapsed_minutes !== undefined && (
-                            <span style={{ fontSize: 11, fontWeight: 500, opacity: 0.7, marginLeft: 4 }}>(第{msg.elapsed_minutes}分钟)</span>
-                          )}:
-                        </span>
-                      )}
-                      <span>{msg.content}</span>
-                      {'streaming' in msg && msg.streaming && <span className="typing">▊</span>}
+                </button>
+                <button
+                  onClick={() => setActiveRecordTab('record')}
+                  style={{
+                    flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+                    padding: '9px 12px', fontSize: 13, fontWeight: 800,
+                    fontFamily: 'var(--toon-font)',
+                    border: activeRecordTab === 'record' ? '2px solid #1e3a8a' : '2px solid transparent',
+                    borderRadius: 'var(--toon-radius-sm)',
+                    background: activeRecordTab === 'record'
+                      ? 'linear-gradient(135deg, #1e40af 0%, #3b82f6 100%)'
+                      : 'transparent',
+                    color: activeRecordTab === 'record' ? '#fff' : 'var(--toon-text-light)',
+                    cursor: 'pointer',
+                    boxShadow: activeRecordTab === 'record' ? '0 3px 8px rgba(30,64,175,0.35)' : 'none',
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  <ClipboardList size={15} />
+                  急诊病历
+                </button>
+              </div>
+
+              {/* Tab content */}
+              {activeRecordTab === 'dialog' ? (
+                <div style={{
+                  border: '3px solid var(--toon-border)', borderRadius: 'var(--toon-radius)',
+                  padding: 12, display: 'flex', flexDirection: 'column', background: '#fff',
+                  boxShadow: 'var(--toon-shadow-sm)', flex: 1, minHeight: 0,
+                }}>
+                  <div ref={dialogContentRef} style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
+                    {messages.map((msg, index) => (
+                      <div
+                        key={index}
+                        className={`toon-message ${msg.is_action ? 'toon-message-action' : msg.is_nurse ? 'toon-message-nurse' : msg.role === 'user' ? 'toon-message-user' : msg.role === 'system' ? 'toon-message-system' : 'toon-message-assistant'}`}
+                      >
+                        {msg.role !== 'system' && (
+                          <span className={`toon-message-role ${msg.role === 'user' ? 'toon-message-role-user' : msg.is_nurse ? 'toon-message-role-nurse' : 'toon-message-role-assistant'}`}>
+                            {msg.is_action ? '【处置】' : msg.role === 'user' ? '医生' : msg.is_nurse ? '护士' : '患者'}
+                            {msg.elapsed_minutes !== undefined && (
+                              <span style={{ fontSize: 11, fontWeight: 500, opacity: 0.7, marginLeft: 4 }}>(第{msg.elapsed_minutes}分钟)</span>
+                            )}:
+                          </span>
+                        )}
+                        <span>{msg.content}</span>
+                        {'streaming' in msg && msg.streaming && <span className="typing">▊</span>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div style={{
+                  border: '3px solid var(--toon-border)', borderRadius: 'var(--toon-radius)',
+                  padding: 12, display: 'flex', flexDirection: 'column', background: '#fff',
+                  boxShadow: 'var(--toon-shadow-sm)', flex: 1, minHeight: 0, overflowY: 'auto',
+                }}>
+                  {/* 患者信息头部 */}
+                  <div style={{
+                    display: 'flex', alignItems: 'center', gap: 12,
+                    padding: '8px 12px', marginBottom: 10,
+                    background: '#fff5f5', border: '2px solid #fecaca',
+                    borderRadius: 'var(--toon-radius-sm)', flexShrink: 0,
+                  }}>
+                    <span style={{ fontWeight: 800, fontSize: 16, fontFamily: 'var(--toon-font-display)', color: '#991b1b' }}>
+                      {selectedCase?.patient_name || selectedCase?.name}
+                    </span>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--toon-text-light)' }}>
+                      {triageResult || emergencyRecord.triage_level}
+                    </span>
+                    <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--toon-text-light)' }}>
+                      已耗时 {elapsedMinutes} 分钟
+                    </span>
+                  </div>
+
+                  {/* 只读信息行 */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10, flexShrink: 0 }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--toon-text-light)' }}>
+                      来院方式：{emergencyRecord.arrival_mode || selectedCase?.triage_info?.arrival_mode || '—'}
+                    </div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--toon-text-light)' }}>
+                      主诉：{emergencyRecord.chief_complaint || '—'}
+                    </div>
+                  </div>
+
+                  {/* 可编辑字段 */}
+                  {[
+                    { key: 'present_illness', label: '现病史' },
+                  ].map(field => (
+                    <div key={field.key} style={{ display: 'flex', flexDirection: 'column', gap: 4, flexShrink: 0 }}>
+                      <label style={{ fontSize: 12, fontWeight: 800, color: 'var(--toon-text)', fontFamily: 'var(--toon-font)' }}>
+                        {field.label}
+                      </label>
+                      <textarea
+                        value={emergencyRecord[field.key as keyof EmergencyRecord]}
+                        onChange={(e) => setEmergencyRecord(prev => ({ ...prev, [field.key]: e.target.value }))}
+                        disabled={hasEndedEncounter}
+                        style={{
+                          width: '100%', minHeight: 50, padding: '6px 10px', fontSize: 13, fontWeight: 600,
+                          fontFamily: 'var(--toon-font)', lineHeight: 1.5,
+                          border: '2px solid var(--toon-border)', borderRadius: 'var(--toon-radius-sm)',
+                          background: hasEndedEncounter ? '#f3f4f6' : '#fff',
+                          color: 'var(--toon-text)', resize: 'vertical',
+                          outline: 'none', boxSizing: 'border-box',
+                        }}
+                      />
                     </div>
                   ))}
+
+                  {/* ABCDE 评估摘要（只读） */}
+                  {emergencyRecord.abcde_summary && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flexShrink: 0 }}>
+                      <label style={{ fontSize: 12, fontWeight: 800, color: 'var(--toon-text)', fontFamily: 'var(--toon-font)' }}>
+                        ABCDE评估
+                      </label>
+                      <div style={{
+                        padding: '8px 10px', fontSize: 13, fontWeight: 600, lineHeight: 1.5,
+                        background: '#f8f9fa', border: '2px solid var(--toon-border)',
+                        borderRadius: 'var(--toon-radius-sm)', whiteSpace: 'pre-wrap',
+                        color: 'var(--toon-text)', fontFamily: 'var(--toon-font)',
+                      }}>
+                        {emergencyRecord.abcde_summary}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 其他编辑字段 */}
+                  {[
+                    { key: 'physical_exam', label: '查体' },
+                    { key: 'auxiliary_exam', label: '辅助检查' },
+                    { key: 'diagnosis', label: '诊断' },
+                    { key: 'emergency_orders', label: '医嘱' },
+                  ].map(field => (
+                    <div key={field.key} style={{ display: 'flex', flexDirection: 'column', gap: 4, flexShrink: 0 }}>
+                      <label style={{ fontSize: 12, fontWeight: 800, color: 'var(--toon-text)', fontFamily: 'var(--toon-font)' }}>
+                        {field.label}
+                      </label>
+                      <textarea
+                        value={emergencyRecord[field.key as keyof EmergencyRecord]}
+                        onChange={(e) => setEmergencyRecord(prev => ({ ...prev, [field.key]: e.target.value }))}
+                        disabled={hasEndedEncounter}
+                        style={{
+                          width: '100%', minHeight: 50, padding: '6px 10px', fontSize: 13, fontWeight: 600,
+                          fontFamily: 'var(--toon-font)', lineHeight: 1.5,
+                          border: '2px solid var(--toon-border)', borderRadius: 'var(--toon-radius-sm)',
+                          background: hasEndedEncounter ? '#f3f4f6' : '#fff',
+                          color: 'var(--toon-text)', resize: 'vertical',
+                          outline: 'none', boxSizing: 'border-box',
+                        }}
+                      />
+                    </div>
+                  ))}
+
+                  {/* 转归（仅在处置后可见） */}
+                  {(emergencyRecord.disposition || emergencyRecord.outcome) && (
+                    <>
+                      {emergencyRecord.disposition && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flexShrink: 0 }}>
+                          <label style={{ fontSize: 12, fontWeight: 800, color: 'var(--toon-text)', fontFamily: 'var(--toon-font)' }}>
+                            最终处置
+                          </label>
+                          <div style={{
+                            padding: '8px 10px', fontSize: 13, fontWeight: 600, lineHeight: 1.5,
+                            background: '#fff5f5', border: '2px solid #fecaca',
+                            borderRadius: 'var(--toon-radius-sm)', whiteSpace: 'pre-wrap',
+                            color: 'var(--toon-text)', fontFamily: 'var(--toon-font)',
+                          }}>
+                            {emergencyRecord.disposition}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
-              </div>
+              )}
 
               {/* Pending / Delivered tests panel */}
               {(pendingTests.length > 0 || deliveredTests.length > 0) && (

@@ -94,6 +94,52 @@ const BODY_REGIONS: RegionDef[] = [
     activePath: 'M120,65 m-44,0 a44,47 0 1,0 88,0 a44,47 0 1,0 -88,0',
     labelX: 120, labelY: 70,
   },
+  {
+    key: 'skin',
+    shortLabel: '皮肤',
+    color: '#ec4899',
+    bodyPath: [
+      'M120,18',
+      'C165,18 168,58 168,75',
+      'C168,95 160,106 152,110',
+      'C185,120 212,145 220,175',
+      'C226,200 224,226 218,242',
+      'C212,252 200,256 190,252',
+      'C190,268 188,294 182,322',
+      'C194,360 200,410 196,442',
+      'C192,450 156,452 120,452',
+      'C84,452 48,450 44,442',
+      'C40,410 46,360 58,322',
+      'C52,294 50,268 50,252',
+      'C40,256 28,252 22,242',
+      'C16,226 14,200 20,175',
+      'C28,145 55,120 88,110',
+      'C80,106 72,95 72,75',
+      'C72,58 75,18 120,18',
+      'Z',
+    ].join(' '),
+    activePath: [
+      'M120,14',
+      'C169,14 172,57 172,75',
+      'C172,97 163,109 155,113',
+      'C189,124 218,149 226,180',
+      'C232,206 230,232 224,248',
+      'C218,259 204,262 194,258',
+      'C194,274 192,300 186,328',
+      'C198,366 204,416 200,447',
+      'C196,456 158,458 120,458',
+      'C82,458 44,456 40,447',
+      'C36,416 42,366 54,328',
+      'C48,300 46,274 46,258',
+      'C36,262 22,259 16,248',
+      'C10,232 8,206 14,180',
+      'C22,149 51,124 85,113',
+      'C77,109 68,97 68,75',
+      'C68,57 71,14 120,14',
+      'Z',
+    ].join(' '),
+    labelX: 120, labelY: 468,
+  },
 ]
 
 const REGION_LABEL_MAP: Record<keyof RegionalExam, string> = {
@@ -336,23 +382,37 @@ export default function BodyExamOverlay({ regionalExam, patientName, caseId, onC
                     textColor = '#475569'
                   }
 
+                  const isSkin = region.key === 'skin'
+
                   return (
                     <g key={region.key}>
+                      {/* Skin: invisible wide hit-area behind the visible dashed stroke */}
+                      {isSkin && (
+                        <path
+                          d={pathD}
+                          fill="transparent"
+                          stroke="transparent"
+                          strokeWidth={22}
+                          strokeLinejoin="round"
+                          style={{ cursor: isLocked && !isVisited ? 'not-allowed' : 'pointer' }}
+                          onClick={() => handleSelectRegion(region.key)}
+                          onMouseEnter={() => setHoveredKey(region.key)}
+                          onMouseLeave={() => setHoveredKey(null)}
+                        />
+                      )}
                       <path
                         d={pathD}
-                        fill={region.color}
-                        fillOpacity={fillAlpha}
+                        fill={isSkin ? 'none' : region.color}
+                        fillOpacity={isSkin ? 0 : fillAlpha}
                         stroke={strokeColor}
-                        strokeWidth={strokeWidth}
+                        strokeWidth={isSkin ? (isSelected ? 3 : isHovered ? 2.5 : 2) : strokeWidth}
+                        strokeDasharray={isSkin ? '7,5' : undefined}
                         strokeLinejoin="round"
                         filter={isSelected ? 'url(#bodyShadow)' : undefined}
                         style={{
-                          cursor: isLocked && !isVisited ? 'not-allowed' : 'pointer',
                           transition: 'all 180ms ease',
+                          pointerEvents: 'none',
                         }}
-                        onClick={() => handleSelectRegion(region.key)}
-                        onMouseEnter={() => setHoveredKey(region.key)}
-                        onMouseLeave={() => setHoveredKey(null)}
                       />
                       <text
                         x={region.labelX}
@@ -360,7 +420,7 @@ export default function BodyExamOverlay({ regionalExam, patientName, caseId, onC
                         textAnchor="middle"
                         dominantBaseline="central"
                         fill={isLocked && !isVisited ? '#d1d5db' : textColor}
-                        fontSize={region.key === 'heart' ? 12 : region.key === 'neck' ? 11 : 13}
+                        fontSize={isSkin ? 12 : region.key === 'heart' ? 12 : region.key === 'neck' ? 11 : 13}
                         fontWeight={isSelected ? 800 : isVisited ? 600 : 700}
                         fontFamily="var(--toon-font)"
                         style={{ pointerEvents: 'none', userSelect: 'none' }}
@@ -371,86 +431,6 @@ export default function BodyExamOverlay({ regionalExam, patientName, caseId, onC
                   )
                 })}
               </svg>
-
-              {/* ── Skin card ── */}
-              {(() => {
-                const skinData = regionalExam?.['skin']
-                const isSkinSelected = selectedKey === 'skin'
-                const isSkinHovered = hoveredKey === 'skin'
-                const isSkinVisited = visitedKeys.has('skin')
-                const isSkinAbnormal = isSkinVisited && skinData?.status === 'abnormal'
-                const isSkinLocked = atLimit && !isSkinVisited
-                const skinBorder = isSkinSelected ? '#2563eb'
-                  : isSkinHovered ? '#f9a8d4'
-                  : isSkinAbnormal ? '#fca5a5'
-                  : isSkinVisited ? '#cbd5e1'
-                  : '#e2e8f0'
-                const skinBg = isSkinSelected ? '#eff6ff'
-                  : isSkinHovered ? '#fff0f5'
-                  : isSkinAbnormal ? '#fee2e2'
-                  : isSkinVisited ? 'rgba(255,255,255,0.5)'
-                  : 'rgba(255,255,255,0.7)'
-                return (
-                  <button
-                    onClick={() => handleSelectRegion('skin')}
-                    disabled={isSkinLocked}
-                    onMouseEnter={() => setHoveredKey('skin')}
-                    onMouseLeave={() => setHoveredKey(null)}
-                    style={{
-                      width: '100%', maxWidth: 260,
-                      display: 'flex', alignItems: 'center', gap: 10,
-                      padding: isSkinSelected ? '12px 16px' : isSkinHovered ? '11px 15px' : '10px 14px',
-                      marginTop: 10,
-                      border: `3px solid ${skinBorder}`,
-                      borderRadius: 'var(--toon-radius)',
-                      background: skinBg,
-                      cursor: isSkinLocked ? 'not-allowed' : 'pointer',
-                      boxShadow: isSkinSelected
-                        ? '0 8px 24px rgba(37,99,235,0.18)'
-                        : isSkinHovered
-                          ? '0 6px 18px rgba(249,168,212,0.25)'
-                          : 'var(--toon-shadow-sm)',
-                      transition: 'all 180ms ease',
-                      fontFamily: 'var(--toon-font)',
-                      position: 'relative', zIndex: 1,
-                      opacity: isSkinLocked ? 0.4 : 1,
-                      transform: isSkinSelected ? 'scale(1.06)' : isSkinHovered ? 'scale(1.04)' : 'scale(1)',
-                    }}
-                  >
-                    <div style={{
-                      width: isSkinSelected ? 40 : isSkinHovered ? 37 : 34,
-                      height: isSkinSelected ? 40 : isSkinHovered ? 37 : 34,
-                      borderRadius: 10,
-                      background: isSkinAbnormal ? '#fee2e2' : '#fce7f3',
-                      border: `2px solid ${isSkinAbnormal ? '#fca5a5' : '#f9a8d4'}`,
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      fontSize: isSkinSelected ? 18 : isSkinHovered ? 17 : 16,
-                      flexShrink: 0,
-                      transition: 'all 180ms ease',
-                    }}>
-                      {isSkinAbnormal ? '⚠️' : '🧴'}
-                    </div>
-                    <div style={{
-                      textAlign: 'left', flex: 1,
-                      fontSize: isSkinSelected ? 15 : isSkinHovered ? 14 : 13,
-                      fontWeight: isSkinSelected ? 900 : isSkinHovered ? 850 : 800,
-                      color: 'var(--toon-text)',
-                      transition: 'all 180ms ease',
-                    }}>
-                      皮肤
-                    </div>
-                    {isSkinAbnormal && (
-                      <span style={{ fontSize: 11, fontWeight: 800, color: '#991b1b' }}>异常</span>
-                    )}
-                    {isSkinVisited && !isSkinAbnormal && (
-                      <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--toon-text-light)' }}>已查</span>
-                    )}
-                    {isSkinSelected && (
-                      <ChevronRight size={16} style={{ color: '#2563eb', flexShrink: 0 }} />
-                    )}
-                  </button>
-                )
-              })()}
 
             </div>
 
@@ -521,7 +501,7 @@ export default function BodyExamOverlay({ regionalExam, patientName, caseId, onC
                   }}>
                     <ChevronRight size={14} style={{ color: 'var(--toon-text-light)' }} />
                     <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--toon-text-light)' }}>
-                      点击人体图或皮肤卡片切换部位
+                      点击人体图切换部位
                     </span>
                   </div>
                 </div>
@@ -533,7 +513,7 @@ export default function BodyExamOverlay({ regionalExam, patientName, caseId, onC
                 }}>
                   <div>
                     <div style={{ fontSize: 48, marginBottom: 12, opacity: 0.6 }}>👆</div>
-                    点击左侧人体图或皮肤卡片<br />选择需要检查的部位<br />
+                     点击左侧人体图<br />选择需要检查的部位<br />
                     <span style={{ fontSize: 12, opacity: 0.7 }}>
                       （最多可选 {MAX_EXAMS} 个部位）
                     </span>

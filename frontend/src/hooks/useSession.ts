@@ -16,7 +16,7 @@ interface UseVSPSessionOptions {
   getElapsedMinutes?: () => number;
 }
 
-export function useVSPSession({ userName, staffId, selectedCase, mode = 'outpatient', getElapsedMinutes }: UseVSPSessionOptions) {
+export function useSession({ userName, staffId, selectedCase, mode = 'outpatient', getElapsedMinutes }: UseVSPSessionOptions) {
   const [isSessionActive, setIsSessionActive] = useState(false)
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [messages, setMessages] = useState<LocalMessage[]>([])

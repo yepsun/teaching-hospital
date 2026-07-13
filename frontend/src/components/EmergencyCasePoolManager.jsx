@@ -5,12 +5,12 @@ import {
   Activity, FlaskConical, Stethoscope, FileSearch,
 } from 'lucide-react'
 import {
-  fetchCasePool, fetchCasePoolDetail, generatePoolCase,
-  reviewPoolCase, deletePoolCase, updatePoolCase,
+  fetchEmergencyCasePool, fetchEmergencyCasePoolDetail, generateEmergencyPoolCase,
+  reviewEmergencyPoolCase, deleteEmergencyPoolCase, updateEmergencyPoolCase,
   fetchCaseTemplates,
 } from '../api/client'
 
-const SPECIALTIES = ['普通内科', '呼吸科', '心内科', '消化科', '肾内科', '血液科', '免疫科', '感染科']
+const SPECIALTIES = ['心血管系统', '呼吸系统', '神经系统', '消化系统', '中毒与环境', '全身性急症']
 const regionLabels = {
   head: '头部', neck: '颈部', chest_lungs: '胸部/肺部', heart: '心脏',
   abdomen: '腹部', spine_limbs: '脊柱四肢', skin: '皮肤',
@@ -21,7 +21,7 @@ const STATUS_OPTIONS = [
   { value: 'approved', label: '已通过' },
 ]
 
-function CasePoolManager({ user, onBack }) {
+function EmergencyCasePoolManager({ user, onBack }) {
   const [cases, setCases] = useState([])
   const [total, setTotal] = useState(0)
   const [selectedCase, setSelectedCase] = useState(null)
@@ -41,7 +41,7 @@ function CasePoolManager({ user, onBack }) {
 
   // 生成弹窗
   const [showGenerateModal, setShowGenerateModal] = useState(false)
-  const [genSpecialty, setGenSpecialty] = useState('普通内科')
+  const [genSpecialty, setGenSpecialty] = useState('心血管系统')
   const [genComplexity, setGenComplexity] = useState(3)
   const [genCount, setGenCount] = useState(1)
   const [genTemplate, setGenTemplate] = useState('')   // '' = 随机
@@ -64,7 +64,7 @@ function CasePoolManager({ user, onBack }) {
   const loadCases = async () => {
     setLoading(true)
     try {
-      const res = await fetchCasePool({
+      const res = await fetchEmergencyCasePool({
         status: filterStatus || undefined,
         specialty: filterSpecialty || undefined,
         complexity: filterComplexity ? Number(filterComplexity) : undefined,
@@ -76,7 +76,7 @@ function CasePoolManager({ user, onBack }) {
         setTotal(res.total)
       }
     } catch (e) {
-      console.error('加载病例池失败:', e)
+      console.error('加载急诊病例池失败:', e)
     } finally {
       setLoading(false)
     }
@@ -84,7 +84,7 @@ function CasePoolManager({ user, onBack }) {
 
   const loadGenTemplates = async (spec) => {
     try {
-      const res = await fetchCaseTemplates(spec)
+      const res = await fetchCaseTemplates(spec, 'emergency')
       if (res && res.templates) setGenTemplates(res.templates)
     } catch {}
   }
@@ -108,27 +108,27 @@ function CasePoolManager({ user, onBack }) {
 
   const handleSelect = async (c) => {
     try {
-      const res = await fetchCasePoolDetail(c.id)
+      const res = await fetchEmergencyCasePoolDetail(c.id)
       if (res.success && res.case) {
         setSelectedCase(res.case)
         setEditForm(buildEditForm(res.case))
       }
     } catch (e) {
-      console.error('加载病例详情失败:', e)
+      console.error('加载急诊病例详情失败:', e)
     }
   }
 
   const handleGenerate = async () => {
     setGenerating(true)
     try {
-      const res = await generatePoolCase({
+      const res = await generateEmergencyPoolCase({
         specialty: genSpecialty,
         complexity: genComplexity,
         count: genCount,
         template_id: genTemplate ? Number(genTemplate) : null,
       })
       if (res.success) {
-        showMessage(`成功生成 ${res.cases.length} 个病例`)
+        showMessage(`成功生成 ${res.cases.length} 个急诊病例`)
         setShowGenerateModal(false)
         loadCases()
       } else {
@@ -144,9 +144,9 @@ function CasePoolManager({ user, onBack }) {
   const handleApprove = async () => {
     if (!selectedCase) return
     try {
-      const res = await reviewPoolCase(selectedCase.id, { status: 'approved' })
+      const res = await reviewEmergencyPoolCase(selectedCase.id, { status: 'approved' })
       if (res.success) {
-        showMessage('病例已接收')
+        showMessage('急诊病例已接收')
         setSelectedCase({ ...selectedCase, status: 'approved', review_comment: '' })
         loadCases()
       } else {
@@ -166,10 +166,10 @@ function CasePoolManager({ user, onBack }) {
       updates[key] = editForm[key] ?? ''
     }
     try {
-      const res = await updatePoolCase(selectedCase.id, updates)
+      const res = await updateEmergencyPoolCase(selectedCase.id, updates)
       if (res.success) {
-        showMessage('病例已更新')
-        const detail = await fetchCasePoolDetail(selectedCase.id)
+        showMessage('急诊病例已更新')
+        const detail = await fetchEmergencyCasePoolDetail(selectedCase.id)
         if (detail.success && detail.case) { setSelectedCase(detail.case); setEditForm(buildEditForm(detail.case)) }
       } else {
         showMessage(res.message || '更新失败')
@@ -180,11 +180,11 @@ function CasePoolManager({ user, onBack }) {
   }
 
   const handleDelete = async (id) => {
-    if (!confirm('确定要删除该病例吗？')) return
+    if (!confirm('确定要删除该急诊病例吗？')) return
     try {
-      const res = await deletePoolCase(id)
+      const res = await deleteEmergencyPoolCase(id)
       if (res.success) {
-        showMessage('病例已删除')
+        showMessage('急诊病例已删除')
         if (selectedCase?.id === id) setSelectedCase(null)
         loadCases()
       } else {
@@ -211,7 +211,7 @@ function CasePoolManager({ user, onBack }) {
     if (!selectedCase) return (
       <div style={{ textAlign: 'center', padding: 80, color: 'var(--toon-text-light)' }}>
         <FileSearch size={48} />
-        <p style={{ fontWeight: 700, marginTop: 12 }}>选择左侧病例查看详情</p>
+        <p style={{ fontWeight: 700, marginTop: 12 }}>选择左侧急诊病例查看详情</p>
       </div>
     )
 
@@ -520,7 +520,7 @@ function CasePoolManager({ user, onBack }) {
           <ArrowLeft size={18} /> 返回首页
         </button>
         <h2 style={{ margin: 0, fontFamily: 'var(--toon-font-display)', display: 'flex', alignItems: 'center', gap: 8, marginRight: 8 }}>
-          <FileText size={24} /> 病例管理
+          <FileText size={24} /> 急诊病例管理
         </h2>
         <select className="toon-select" value={filterStatus} onChange={(e) => { setFilterStatus(e.target.value); setPage(1) }} style={{ width: 150 }}>
           {STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -533,9 +533,9 @@ function CasePoolManager({ user, onBack }) {
           <option value="">全部难度</option>
           {[1,2,3,4,5].map(n => <option key={n} value={n}>难度 {n}</option>)}
         </select>
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--toon-text-light)', marginLeft: 16 }}>共 {total} 个病例</span>
+        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--toon-text-light)', marginLeft: 16 }}>共 {total} 个急诊病例</span>
         <button className="toon-btn toon-btn-primary" onClick={() => { setShowGenerateModal(true); loadGenTemplates(genSpecialty); }} style={{ gap: 6, marginLeft: 'auto' }}>
-          <Plus size={18} /> 生成病例
+          <Plus size={18} /> 生成急诊病例
         </button>
       </div>
 
@@ -548,7 +548,7 @@ function CasePoolManager({ user, onBack }) {
           ) : cases.length === 0 ? (
             <div style={{ textAlign: 'center', padding: 60, color: 'var(--toon-text-light)' }}>
               <FileSearch size={48} />
-              <p style={{ fontWeight: 700, marginTop: 12 }}>暂无病例</p>
+              <p style={{ fontWeight: 700, marginTop: 12 }}>暂无急诊病例</p>
             </div>
           ) : (
             cases.map(c => (
@@ -574,71 +574,72 @@ function CasePoolManager({ user, onBack }) {
                 <div style={{ fontSize: 14, fontWeight: 500, color: '#555', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {c.chief_complaint}
                 </div>
+            </div>
+          )
+        ))}
+
+        {/* 分页 */}
+        {totalPages > 1 && (
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8, padding: 12 }}>
+            <button className="toon-btn toon-btn-ghost" disabled={page <= 1} onClick={() => setPage(p => p - 1)} style={{ padding: '4px 8px' }}>
+              <ChevronLeft size={16} />
+            </button>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>{page}/{totalPages}</span>
+            <button className="toon-btn toon-btn-ghost" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)} style={{ padding: '4px 8px' }}>
+              <ChevronRight size={16} />
+            </button>
           </div>
-        )
-      ))}
+        )}
+      </div>
 
-      {/* 分页 */}
-      {totalPages > 1 && (
-        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8, padding: 12 }}>
-          <button className="toon-btn toon-btn-ghost" disabled={page <= 1} onClick={() => setPage(p => p - 1)} style={{ padding: '4px 8px' }}>
-            <ChevronLeft size={16} />
-          </button>
-          <span style={{ fontSize: 13, fontWeight: 700 }}>{page}/{totalPages}</span>
-          <button className="toon-btn toon-btn-ghost" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)} style={{ padding: '4px 8px' }}>
-            <ChevronRight size={16} />
-          </button>
-        </div>
-      )}
-    </div>
-
-    {/* 右侧详情 */}
-    <div style={{ overflowY: 'auto', padding: 24, background: '#fafafa' }}>
-      {renderCaseDetail()}
-    </div>
-  </div>
-
-  {/* 生成弹窗 */}
-  {showGenerateModal && (
-    <div className="toon-overlay" onClick={() => setShowGenerateModal(false)}>
-      <div className="toon-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
-        <h3 style={{ fontFamily: 'var(--toon-font-display)', margin: '0 0 16px' }}>生成新病例</h3>
-        <div style={{ marginBottom: 14 }}>
-          <label className="toon-section-label" style={{ display: 'block', marginBottom: 6 }}>专科</label>
-          <select className="toon-select" value={genSpecialty} onChange={(e) => { setGenSpecialty(e.target.value); setGenTemplate(''); loadGenTemplates(e.target.value); }} style={{ width: '100%' }}>
-            {SPECIALTIES.map(s => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </div>
-        <div style={{ marginBottom: 14 }}>
-          <label className="toon-section-label" style={{ display: 'block', marginBottom: 6 }}>病例模板</label>
-          <select className="toon-select" value={genTemplate} onChange={(e) => setGenTemplate(e.target.value)} style={{ width: '100%' }}>
-            <option value="">随机</option>
-            {genTemplates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-        </div>
-        <div style={{ marginBottom: 14 }}>
-          <label className="toon-section-label" style={{ display: 'block', marginBottom: 6 }}>难度</label>
-          <select className="toon-select" value={genComplexity} onChange={(e) => setGenComplexity(Number(e.target.value))} style={{ width: '100%' }}>
-            {[1,2,3,4,5].map(n => <option key={n} value={n}>难度 {n}{n === 1 ? '（典型）' : n === 5 ? '（复杂）' : ''}</option>)}
-          </select>
-        </div>
-        <div style={{ marginBottom: 20 }}>
-          <label className="toon-section-label" style={{ display: 'block', marginBottom: 6 }}>生成数量</label>
-          <select className="toon-select" value={genCount} onChange={(e) => setGenCount(Number(e.target.value))} style={{ width: '100%' }}>
-            {[1,2,3,4,5].map(n => <option key={n} value={n}>{n} 个</option>)}
-          </select>
-        </div>
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button className="toon-btn toon-btn-primary" onClick={handleGenerate} disabled={generating} style={{ flex: 1, justifyContent: 'center' }}>
-            {generating ? '生成中...' : '确认生成'}
-          </button>
-          <button className="toon-btn toon-btn-ghost" onClick={() => setShowGenerateModal(false)}>取消</button>
-        </div>
+      {/* 右侧详情 */}
+      <div style={{ overflowY: 'auto', padding: 24, background: '#fafafa' }}>
+        {renderCaseDetail()}
       </div>
     </div>
-  )}
 
-    </div>
-  )
-}
-export default CasePoolManager
+    {/* 生成弹窗 */}
+    {showGenerateModal && (
+      <div className="toon-overlay" onClick={() => setShowGenerateModal(false)}>
+        <div className="toon-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
+          <h3 style={{ fontFamily: 'var(--toon-font-display)', margin: '0 0 16px' }}>生成急诊新病例</h3>
+          <div style={{ marginBottom: 14 }}>
+            <label className="toon-section-label" style={{ display: 'block', marginBottom: 6 }}>专科</label>
+            <select className="toon-select" value={genSpecialty} onChange={(e) => { setGenSpecialty(e.target.value); setGenTemplate(''); loadGenTemplates(e.target.value); }} style={{ width: '100%' }}>
+              {SPECIALTIES.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+          <div style={{ marginBottom: 14 }}>
+            <label className="toon-section-label" style={{ display: 'block', marginBottom: 6 }}>病例模板</label>
+            <select className="toon-select" value={genTemplate} onChange={(e) => setGenTemplate(e.target.value)} style={{ width: '100%' }}>
+              <option value="">随机</option>
+              {genTemplates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </div>
+          <div style={{ marginBottom: 14 }}>
+            <label className="toon-section-label" style={{ display: 'block', marginBottom: 6 }}>难度</label>
+            <select className="toon-select" value={genComplexity} onChange={(e) => setGenComplexity(Number(e.target.value))} style={{ width: '100%' }}>
+              {[1,2,3,4,5].map(n => <option key={n} value={n}>难度 {n}{n === 1 ? '（典型）' : n === 5 ? '（复杂）' : ''}</option>)}
+            </select>
+          </div>
+          <div style={{ marginBottom: 20 }}>
+            <label className="toon-section-label" style={{ display: 'block', marginBottom: 6 }}>生成数量</label>
+            <select className="toon-select" value={genCount} onChange={(e) => setGenCount(Number(e.target.value))} style={{ width: '100%' }}>
+              {[1,2,3,4,5].map(n => <option key={n} value={n}>{n} 个</option>)}
+            </select>
+          </div>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button className="toon-btn toon-btn-primary" onClick={handleGenerate} disabled={generating} style={{ flex: 1, justifyContent: 'center' }}>
+              {generating ? '生成中...' : '确认生成'}
+            </button>
+            <button className="toon-btn toon-btn-ghost" onClick={() => setShowGenerateModal(false)}>取消</button>
+          </div>
+        </div>
+      </div>
+    )}
+
+      </div>
+    )
+  }
+
+export default EmergencyCasePoolManager

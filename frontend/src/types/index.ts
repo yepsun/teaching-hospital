@@ -10,10 +10,13 @@ export interface User {
   name: string;
   staff_id: string;
   personnel?: string;
-  auth_vsp?: 'yes' | 'no';
+  auth_outpatient?: 'yes' | 'no';
+  auth_emergency?: 'yes' | 'no';
   auth_exam?: 'yes' | 'no';
-  auth_game?: 'yes' | 'no';
+  auth_ward?: 'yes' | 'no';
   auth_VSP_edit?: 'yes' | 'no';
+  auth_outpatient_edit?: 'yes' | 'no';
+  auth_emergency_edit?: 'yes' | 'no';
   auth_administrator?: 'yes' | 'no';
 }
 
@@ -227,6 +230,7 @@ export interface GeneratedCase {
   specialty?: string;
   regional_exam?: RegionalExam | null;
   structured_auxiliary_exam?: StructuredAuxiliaryExam | null;
+  emergency_data?: Record<string, unknown> | string | null;
 }
 
 // ── Case Pool (共享病例池) ───────────────────────────────────
@@ -247,8 +251,8 @@ export interface CasePoolItem {
   info_noise_level: number;
   communication_challenge: number;
   specialty?: string;
+  type?: string;
   regional_exam?: RegionalExam | null;
-  structured_auxiliary_exam?: StructuredAuxiliaryExam | null;
   timeline_events?: any | null;
   status: string;          // pending_review | approved | rejected
   review_comment?: string | null;
@@ -356,7 +360,7 @@ export interface ClinicWeekState {
 
 export type OutpatientPhase = 'week_overview' | 'daily_queue' | 'brief' | 'encounter' | 'daily_summary';
 
-export type EmergencyPhase = 'room' | 'triage' | 'brief' | 'abcde' | 'encounter' | 'disposition';
+export type EmergencyPhase = 'room' | 'daily_queue' | 'triage' | 'abcde' | 'encounter' | 'disposition';
 
 // ── Outpatient Medical Record ──────────────────────────────────────────
 
@@ -367,7 +371,9 @@ export interface OutpatientRecord {
   physical_exam: string;
   auxiliary_exam: string;
   diagnosis: string;
-  orders: string;
+  orders_medication: string;
+  orders_exam: string;
+  orders_advice: string;
 }
 
 // ── Emergency Medical Record ───────────────────────────────────────────

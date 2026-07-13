@@ -21,7 +21,14 @@ function parseVitals(promptOrKeyInfo: string) {
 }
 
 export default function BriefScreen({ selectedCase, mode, onEnterEncounter, onBack, triageResult }: BriefScreenProps) {
-  const vitals = useMemo(() => parseVitals(selectedCase?.prompt || ''), [selectedCase])
+  // 优先使用结构化 vitals（急诊 triage_info），没有时从 prompt 正则解析
+  const vitals = useMemo(() => {
+    if (mode === 'emergency' && selectedCase?.triage_info?.initial_vitals) {
+      const v = selectedCase.triage_info.initial_vitals
+      return { hr: v.hr, bp: v.bp, rr: v.rr, spo2: v.spo2, temp: v.temp }
+    }
+    return parseVitals(selectedCase?.prompt || '')
+  }, [selectedCase, mode])
   const hasVitals = vitals.hr || vitals.bp || vitals.rr || vitals.spo2 || vitals.temp
   const isEmergency = mode === 'emergency'
 

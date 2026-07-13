@@ -152,23 +152,6 @@ export async function register(req: RegisterRequest): Promise<RegisterResponse> 
 
 // ── Adaptive Clinic Week APIs ───────────────────────────────────────────
 
-export interface GenerateCaseRequest {
-  user_id: string;
-  week: number;
-  day: number;
-  template_id?: number;
-  specialty?: string;
-}
-
-export interface GenerateCaseResponse {
-  success: boolean;
-  case?: import('../types').GeneratedCase;
-  message?: string;
-}
-
-export async function generateCase(req: GenerateCaseRequest): Promise<GenerateCaseResponse> {
-  return post('/api/generate-case', req);
-}
 
 export interface UserProgressResponse {
   success: boolean;
@@ -333,7 +316,9 @@ export interface OutpatientRecordData {
   physical_exam: string;
   auxiliary_exam: string;
   diagnosis: string;
-  orders: string;
+  orders_medication: string;
+  orders_exam: string;
+  orders_advice: string;
 }
 
 export interface SaveOutpatientRecordRequest {
@@ -670,9 +655,12 @@ export async function generatePoolCase(req: CasePoolGenerateRequest): Promise<Ca
   })
 }
 
-export async function fetchCaseTemplates(specialty?: string): Promise<CaseTemplateListResponse> {
-  const q = specialty ? `?specialty=${encodeURIComponent(specialty)}` : ''
-  return apiFetch(`/api/case-templates${q}`)
+export async function fetchCaseTemplates(specialty?: string, department?: string): Promise<CaseTemplateListResponse> {
+  const params = new URLSearchParams()
+  if (specialty) params.set('specialty', specialty)
+  if (department) params.set('department', department)
+  const qs = params.toString()
+  return apiFetch(`/api/case-templates${qs ? '?' + qs : ''}`)
 }
 
 export async function reviewPoolCase(poolId: string, req: CasePoolReviewRequest): Promise<CasePoolReviewResponse> {
@@ -700,6 +688,129 @@ export async function updatePoolCase(poolId: string, req: Record<string, unknown
   })
 }
 
+// ════════════════════════════════════════════
+// 急诊病例池 API
+// ════════════════════════════════════════════
+
+export async function fetchEmergencyCasePool(params: {
+  status?: string;
+  specialty?: string;
+  complexity?: number;
+  page?: number;
+  limit?: number;
+}): Promise<CasePoolListResponse> {
+  const query = new URLSearchParams()
+  if (params.status) query.set('status', params.status)
+  if (params.specialty) query.set('specialty', params.specialty)
+  if (params.complexity !== undefined) query.set('complexity', String(params.complexity))
+  if (params.page) query.set('page', String(params.page))
+  if (params.limit) query.set('limit', String(params.limit))
+  return apiFetch(`/api/emergency-case-pool?${query}`)
+}
+
+export async function fetchEmergencyCasePoolDetail(poolId: string): Promise<CasePoolDetailResponse> {
+  return apiFetch(`/api/emergency-case-pool/${poolId}`)
+}
+
+export async function generateEmergencyPoolCase(req: CasePoolGenerateRequest): Promise<CasePoolGenerateResponse> {
+  return apiFetch('/api/emergency-case-pool/generate', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  })
+}
+
+export async function reviewEmergencyPoolCase(poolId: string, req: CasePoolReviewRequest): Promise<CasePoolReviewResponse> {
+  return apiFetch(`/api/emergency-case-pool/${poolId}/review`, {
+    method: 'PUT',
+    body: JSON.stringify(req),
+  })
+}
+
+export async function batchReviewEmergencyPoolCases(req: CasePoolBatchReviewRequest): Promise<CasePoolBatchReviewResponse> {
+  return apiFetch('/api/emergency-case-pool/batch-review', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  })
+}
+
+export async function deleteEmergencyPoolCase(poolId: string): Promise<CasePoolDeleteResponse> {
+  return apiFetch(`/api/emergency-case-pool/${poolId}`, { method: 'DELETE' })
+}
+
+export async function updateEmergencyPoolCase(poolId: string, req: Record<string, unknown>): Promise<CasePoolUpdateResponse> {
+  return apiFetch(`/api/emergency-case-pool/${poolId}`, {
+    method: 'PUT',
+    body: JSON.stringify(req),
+  })
+}
+
 export async function getLeaderboard(): Promise<LeaderboardResponse> {
   return get('/api/leaderboard');
+}
+
+// ── Emergency Scheduling APIs ─────────────────────────────────────
+
+export interface EmergencyProgressResponse {
+  success: boolean;
+  progress?: {
+    user_id: string;
+    current_week: number;
+    current_day: number;
+    completed_count: number;
+    total_score: number;
+  };
+  message?: string;
+}
+
+export interface EmergencyWeekResponse {
+  success: boolean;
+  week_state?: {
+    user_id: string;
+    week_number: number;
+    daily_patients: Record<string, string[]>;
+    completed_patients: string[];
+    current_patient_index: number;
+  };
+  message?: string;
+}
+
+export interface EmergencyPopulateQueueRequest {
+  user_id: string;
+  week: number;
+  day: number;
+}
+
+export interface EmergencyPopulateQueueResponse {
+  success: boolean;
+  cases: import('../types').GeneratedCase[];
+  message?: string;
+}
+
+export interface EmergencyScheduleNextRequest {
+  user_id: string;
+}
+
+export interface EmergencyScheduleNextResponse {
+  success: boolean;
+  case?: import('../types').GeneratedCase | null;
+  message?: string;
+  end_of_day?: boolean;
+  has_active_session?: boolean;
+  active_session_id?: string | null;
+}
+
+export async function getEmergencyProgress(userId: string): Promise<EmergencyProgressResponse> {
+  return get(`/api/emergency-progress/${userId}`);
+}
+
+export async function getEmergencyWeek(userId: string): Promise<EmergencyWeekResponse> {
+  return get(`/api/emergency-week/${userId}`);
+}
+
+export async function emergencyPopulateQueue(req: EmergencyPopulateQueueRequest): Promise<EmergencyPopulateQueueResponse> {
+  return post('/api/emergency-populate-queue', req);
+}
+
+export async function emergencyScheduleNext(req: EmergencyScheduleNextRequest): Promise<EmergencyScheduleNextResponse> {
+  return post('/api/emergency-schedule-next', req);
 }

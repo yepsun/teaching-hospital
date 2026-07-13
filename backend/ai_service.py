@@ -907,6 +907,7 @@ class AIService:
   "present_illness_history": "现病史（必须包含患者不会主动提及、需医生询问才发现的信息）",
   "past_history": "既往史",
   "personal_history": "个人史",
+  "marriage_childbirth_history": "婚育史（如有需要，含月经史及生育史）",
   "family_history": "家族史",
   "physical_exam": "体格检查要点（文本摘要，用于对话prompt）",
   "auxiliary_exam": "辅助检查结果（文本摘要，用于对话prompt）",
@@ -919,7 +920,7 @@ class AIService:
   }},
   "diagnosis": "最终诊断",
   "key_info": "关键信息摘要（带教老师视角，学生需问出的核心要点）",
-  "scoring_criteria": "评分标准",
+  "scoring_criteria": "评分标准，格式：总分100分。每项为「项目名称（XX分）：评分说明」。各项分值之和必须等于100分",
   "timeline_events": [
     {{
       "trigger": "time:数字分钟（如time:10表示问诊开始10分钟后触发）",
@@ -943,6 +944,41 @@ class AIService:
     "abdomen": {{"status": "normal或abnormal", "findings": "腹部查体：压痛、反跳痛、肌紧张、肝脾触诊、肠鸣音的发现"}},
     "spine_limbs": {{"status": "normal或abnormal", "findings": "脊柱四肢查体：畸形、压痛、关节、水肿、肌力的发现"}},
     "skin": {{"status": "normal或abnormal", "findings": "皮肤查体：皮疹、黄染、出血点、发绀、瘢痕的发现"}}
+  }},
+  "emergency_data": {{
+    "triage_info": {{
+      "arrival_mode": "来院方式（120送入/自行来院/转院）",
+      "initial_vitals": {{
+        "bp": "血压（如120/80 mmHg）",
+        "hr": "心率（次/分）",
+        "rr": "呼吸频率（次/分）",
+        "spo2": "血氧饱和度（%）",
+        "temp": "体温（°C）",
+        "consciousness": "意识状态"
+      }},
+      "chief_complaint": "主诉"
+    }},
+    "golden_time": {{
+      "event": "关键时间窗事件名称",
+      "window_minutes": 90,
+      "penalty_per_minute": 0.5
+    }},
+    "abcde_baseline": {{
+      "airway": "气道评估",
+      "breathing": "呼吸评估（含呼吸频率、氧合）",
+      "circulation": "循环评估（含血压、心率、CRT）",
+      "disability": "神经评估（GCS评分、瞳孔）",
+      "exposure": "暴露评估（皮肤、体温）"
+    }},
+    "instant_tests": [
+      {{"test": "即时检查名称", "result": "检查结果描述"}}
+    ],
+    "delayed_tests": [
+      {{"test": "延迟检查名称", "deliverAt": 30, "result": "检查结果描述"}}
+    ],
+    "disposition_options": [
+      {{"option": "处置选项", "detail": "详细说明"}}
+    ]
   }}
 }}
 
@@ -983,6 +1019,7 @@ class AIService:
             full_prompt = self._build_patient_persona(parsed)
 
             r_exam = parsed.get("regional_exam")
+            emg_data = parsed.get("emergency_data")
             return {
                 "id": case_id,
                 "template_id": template.get("id"),
@@ -999,6 +1036,7 @@ class AIService:
                 "regional_exam": json.dumps(r_exam, ensure_ascii=False) if r_exam else None,
                 "structured_auxiliary_exam": json.dumps(_build_structured_auxiliary_exam(parsed.get("structured_auxiliary_exam")), ensure_ascii=False) if parsed.get("structured_auxiliary_exam") else None,
                 "timeline_events": json.dumps(parsed.get("timeline_events", []), ensure_ascii=False) if parsed.get("timeline_events") else None,
+                "emergency_data": json.dumps(emg_data, ensure_ascii=False) if emg_data else None,
             }
         except json.JSONDecodeError as e:
             logger.error(f"病例生成 JSON 解析失败: {e}")
@@ -1080,6 +1118,7 @@ class AIService:
   "present_illness_history": "现病史（须包含需医生主动问诊才能发现的隐藏信息）",
   "past_history": "既往史",
   "personal_history": "个人史（吸烟/饮酒/职业暴露等）",
+  "marriage_childbirth_history": "婚育史（如有需要，含月经史及生育史）",
   "family_history": "家族史",
   "physical_exam": "体格检查要点（文本摘要）",
   "auxiliary_exam": "辅助检查结果（文本摘要）",
@@ -1092,7 +1131,7 @@ class AIService:
   }},
   "diagnosis": "最终诊断",
   "key_info": "关键信息摘要（带教老师视角，学生需问出的核心要点）",
-  "scoring_criteria": "评分标准",
+  "scoring_criteria": "评分标准，格式：总分100分。每项为「项目名称（XX分）：评分说明」。各项分值之和必须等于100分",
   "regional_exam": {{
     "head": {{"status": "normal或abnormal", "findings": "..."}},
     "neck": {{"status": "normal或abnormal", "findings": "..."}},
@@ -1159,24 +1198,9 @@ class AIService:
             raise
 
     def _build_patient_persona(self, parsed: dict) -> str:
-        """从LLM返回的病例数据构建患者人设prompt（用于问诊对话）"""
-        # 从 structured regional_exam 中提取异常体征描述，融入患者人设
-        physical_exam_text = parsed.get('physical_exam', '')
-        r_exam = parsed.get('regional_exam')
-        if r_exam and isinstance(r_exam, dict):
-            abnormal_parts = []
-            region_labels = {
-                "head": "头部", "neck": "颈部", "chest_lungs": "胸部/肺部",
-                "heart": "心脏", "abdomen": "腹部", "spine_limbs": "脊柱四肢", "skin": "皮肤"
-            }
-            for key, label in region_labels.items():
-                region = r_exam.get(key, {})
-                if isinstance(region, dict) and region.get("status") == "abnormal":
-                    findings = region.get("findings", "")
-                    if findings:
-                        abnormal_parts.append(f"{label}：{findings}")
-            if abnormal_parts:
-                physical_exam_text = physical_exam_text + "\n\n异常体征详情：\n" + "\n".join(abnormal_parts)
+        """从LLM返回的病例数据构建患者人设prompt"""
+        marriage_childbirth = parsed.get('marriage_childbirth_history', '')
+        marriage_childbirth_section = f"\n\n婚育史：{marriage_childbirth}" if marriage_childbirth else ""
 
         return f"""你是一位患者，名叫{parsed.get('patient_name', '')}，{parsed.get('gender', '')}，{parsed.get('age', '')}岁。
 
@@ -1186,17 +1210,9 @@ class AIService:
 
 既往史：{parsed.get('past_history', '')}
 
-个人史：{parsed.get('personal_history', '')}
+个人史：{parsed.get('personal_history', '')}{marriage_childbirth_section}
 
-家族史：{parsed.get('family_history', '')}
-
-体格检查：{physical_exam_text}
-
-辅助检查：{parsed.get('auxiliary_exam', '')}
-
-最终诊断：{parsed.get('diagnosis', '')}
-
-请你以第一人称扮演这位患者，与医生进行问诊对话。注意：你只知道自己知道的信息，不会主动提及需要医生询问才能发现的内容。请根据自身年龄、病情和性格自然地回答医生提问，回答风格应真实可信，符合中国患者的日常表达习惯。"""
+家族史：{parsed.get('family_history', '')}"""
 
     def generate_regional_exam_for_case(self, case_data: dict) -> dict:
         """为已有病例（无regional_exam）按需生成结构化区域查体数据"""
@@ -1252,7 +1268,7 @@ class AIService:
             "gender": gender,
             "age": age,
             "chief_complaint": chief_complaint,
-            "prompt": base_prompt + "\n\n请你以第一人称扮演这位患者，与医生进行问诊对话。请根据自身年龄、病情和性格自然地回答医生提问。",
+            "prompt": base_prompt,
             "scoring": "请评估医生的问诊完整性、诊断思路和沟通技巧。",
             "voice": "longxiaoxia_v2",
             "avatar": None,
@@ -1261,6 +1277,7 @@ class AIService:
             "regional_exam": None,
             "structured_auxiliary_exam": None,
             "timeline_events": None,
+            "emergency_data": None,
         }
 
 

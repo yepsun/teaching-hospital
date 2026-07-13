@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, Suspense } from 'react'
 import type { User, PatientCase, GeneratedCase, UserProgress, ClinicWeekState, OutpatientPhase, OutpatientRecord } from '../types'
-import { useVSPSession } from '../hooks/useVSPSession'
+import { useSession } from '../hooks/useSession'
 import ExamineOverlay from './ExamineOverlay'
 import BodyExamOverlay from './BodyExamOverlay'
 import AuxiliaryExamOverlay from './AuxiliaryExamOverlay'
@@ -14,7 +14,6 @@ import {
   getUserProgress,
   getClinicWeek,
   scheduleNext,
-  generateCase,
   updateProgress,
   fetchGeneratedCases,
   populateQueue,
@@ -87,7 +86,9 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
     physical_exam: '',
     auxiliary_exam: '',
     diagnosis: '',
-    orders: '',
+    orders_medication: '',
+    orders_exam: '',
+    orders_advice: '',
   })
   const [selectedSpecialty, setSelectedSpecialty] = useState<string>(() => {
     try {
@@ -98,6 +99,7 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
   })
 
   const dialogContentRef = useRef<HTMLDivElement | null>(null)
+  const recordContentRef = useRef<HTMLDivElement | null>(null)
 
   const {
     sessionId,
@@ -122,7 +124,7 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
     toggleListening,
     generateEvaluation,
     clearSessionState,
-  } = useVSPSession({
+  } = useSession({
     userName: name,
     staffId,
     selectedCase,
@@ -171,6 +173,29 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
     return () => clearTimeout(timer)
   }, [outpatientRecord, staffId, currentPatient])
 
+  // 浏览器关闭/刷新前自动保存病历（通过 ref 获取最新数据）
+  const saveOnUnloadRef = useRef(() => {})
+  useEffect(() => {
+    if (!staffId || !currentPatient) return
+    saveOnUnloadRef.current = () => {
+      const payload = JSON.stringify({
+        user_id: staffId,
+        patient_id: currentPatient.id,
+        record: outpatientRecord,
+      })
+      navigator.sendBeacon(
+        `${API_BASE_URL}/api/save-outpatient-record`,
+        new Blob([payload], { type: 'application/json' })
+      )
+    }
+  }, [outpatientRecord, staffId, currentPatient])
+
+  useEffect(() => {
+    const handler = () => saveOnUnloadRef.current()
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [])
+
   const handleSwitchTab = async (tab: 'dialog' | 'record') => {
     if (activeTab !== tab && staffId && currentPatient) {
       await saveOutpatientRecord({
@@ -180,6 +205,26 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
       })
     }
     setActiveTab(tab)
+    if (tab === 'record') {
+      // 切换到门诊病历时滚动到最上方
+      requestAnimationFrame(() => {
+        recordContentRef.current?.scrollTo({ top: 0 })
+      })
+    }
+  }
+
+  const resetOutpatientRecord = () => {
+    setOutpatientRecord({
+      chief_complaint: '',
+      present_illness: '',
+      past_history: '',
+      physical_exam: '',
+      auxiliary_exam: '',
+      diagnosis: '',
+      orders_medication: '',
+      orders_exam: '',
+      orders_advice: '',
+    })
   }
 
   const loadOutpatientRecord = async (patientId: string) => {
@@ -188,28 +233,9 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
       const res = await getOutpatientRecord(staffId, patientId)
       if (res.success && res.record) {
         setOutpatientRecord(res.record)
-      } else {
-        setOutpatientRecord({
-          chief_complaint: '',
-          present_illness: '',
-          past_history: '',
-          physical_exam: '',
-          auxiliary_exam: '',
-          diagnosis: '',
-          orders: '',
-        })
       }
     } catch (e) {
       console.error('加载病历失败:', e)
-      setOutpatientRecord({
-        chief_complaint: '',
-        present_illness: '',
-        past_history: '',
-        physical_exam: '',
-        auxiliary_exam: '',
-        diagnosis: '',
-        orders: '',
-      })
     }
   }
 
@@ -300,10 +326,10 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
     let orderedCases: GeneratedCase[] = []
     try {
       if (staffId && progress) {
-        const res = await fetchGeneratedCases(staffId, progress.current_week, day, selectedSpecialty || undefined)
+        const res = await fetchGeneratedCases(staffId, progress.current_week, day, (!selectedSpecialty || selectedSpecialty === '普通内科') ? undefined : selectedSpecialty)
         if (res.success && res.cases) {
           const filteredCases = res.cases.filter(c =>
-            !selectedSpecialty || !c.specialty || c.specialty === selectedSpecialty
+            (!selectedSpecialty || selectedSpecialty === '普通内科') || !c.specialty || c.specialty === selectedSpecialty
           )
           // 按 weekState.daily_patients 的叫号顺序排列病例，确保 DailyQueue 顺序一致
           const dayKey = String(day)
@@ -336,7 +362,7 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
             const parsed: GeneratedCase[] = JSON.parse(saved)
             // 过滤掉专科不匹配的脏数据
             const clean = parsed.filter(c =>
-              !selectedSpecialty || !c.specialty || c.specialty === selectedSpecialty
+              (!selectedSpecialty || selectedSpecialty === '普通内科') || !c.specialty || c.specialty === selectedSpecialty
             )
             if (clean.length > 0) orderedCases = clean
           }
@@ -386,11 +412,12 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
     const completedIds = weekState.completed_patients || []
     const pendingCase = generatedCases.find(c =>
       !completedIds.includes(c.id) &&
-      (!selectedSpecialty || c.specialty === selectedSpecialty)
+      ((!selectedSpecialty || selectedSpecialty === '普通内科') || c.specialty === selectedSpecialty)
     )
 
     if (pendingCase) {
       // 本地已有未完成病例，直接切换问诊页面，无需 loading
+      resetOutpatientRecord()
       setCurrentPatient(pendingCase)
       loadOutpatientRecord(pendingCase.id)
       setVisitedPatientIds(prev => prev.includes(pendingCase.id) ? prev : [...prev, pendingCase.id])
@@ -414,29 +441,17 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
       return
     }
 
-    // 本地没有未完成病例，需要后端生成新病例
+    // 本地没有未完成病例，从已审核病例池调取
     setLoading(true)
     try {
       let res = await scheduleNext({ user_id: staffId, specialty: selectedSpecialty || undefined })
       let newCase = res.case
-      // 若后端仍返回无 specialty 标签的旧病例，且当前已选专科，则直接生成新病例
-      if (selectedSpecialty && newCase && !newCase.specialty) {
-        const genRes = await generateCase({
-          user_id: staffId,
-          week: progress.current_week,
-          day: progress.current_day,
-          specialty: selectedSpecialty,
-        })
-        if (genRes.success && genRes.case) {
-          newCase = genRes.case
-          res = { success: true, case: newCase }
-        }
-      }
       if (res.success && newCase) {
         setGeneratedCases(prev => {
           const exists = prev.find(c => c.id === newCase.id)
           return exists ? prev : [...prev, newCase]
         })
+        resetOutpatientRecord()
         setCurrentPatient(newCase)
         loadOutpatientRecord(newCase.id)
         setVisitedPatientIds(prev => prev.includes(newCase.id) ? prev : [...prev, newCase.id])
@@ -489,6 +504,14 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
   }
 
   const handleEndSession = async () => {
+    // 保存病历（确保所有编辑都被持久化）
+    if (currentPatient && staffId) {
+      await saveOutpatientRecord({
+        user_id: staffId,
+        patient_id: currentPatient.id,
+        record: outpatientRecord,
+      })
+    }
     // 先保存当前会话状态（以便下次恢复）
     if (currentPatient && isSessionActive) {
       await saveSessionState(currentPatient.id)
@@ -566,6 +589,19 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
 
   const handleSelectPatient = async (patient: GeneratedCase, isCompleted: boolean) => {
     setHasRestarted(false)
+    // 先保存当前病人的病历（如果有且不同）
+    if (currentPatient && staffId && currentPatient.id !== patient.id) {
+      try {
+        await saveOutpatientRecord({
+          user_id: staffId,
+          patient_id: currentPatient.id,
+          record: outpatientRecord,
+        })
+      } catch (e) {
+        console.error('切换病人时保存病历失败:', e)
+      }
+    }
+    resetOutpatientRecord()
     setCurrentPatient(patient)
     loadOutpatientRecord(patient.id)
     setVisitedPatientIds(prev => prev.includes(patient.id) ? prev : [...prev, patient.id])
@@ -677,6 +713,12 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
     setRestartConfirmOpen(false)
     setHasRestarted(true)
     if (!currentPatient || !staffId) return
+    // 保存当前病历后再重新开始
+    await saveOutpatientRecord({
+      user_id: staffId,
+      patient_id: currentPatient.id,
+      record: outpatientRecord,
+    })
     if (isSessionActive) {
       await endSession()
     }
@@ -799,9 +841,16 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
           )}
           <div style={{ display: 'flex', gap: 12, marginBottom: 12, flexWrap: 'wrap', flexShrink: 0 }}>
             <button className="toon-btn toon-btn-ghost" onClick={async () => {
-              // 返回队列时保存会话进度，但不结束问诊
-              if (currentPatient && isSessionActive) {
-                await saveSessionState(currentPatient.id)
+              // 返回队列时保存病历和会话进度，但不结束问诊
+              if (currentPatient && staffId) {
+                await saveOutpatientRecord({
+                  user_id: staffId,
+                  patient_id: currentPatient.id,
+                  record: outpatientRecord,
+                })
+                if (isSessionActive) {
+                  await saveSessionState(currentPatient.id)
+                }
               }
               setIsReviewMode(false)
               setActiveTab('dialog')
@@ -980,7 +1029,7 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
                   ))}
                 </div>
               ) : (
-                <div style={{ flex: 1, overflowY: 'auto', padding: '4px 8px', minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div ref={recordContentRef} style={{ flex: 1, overflowY: 'auto', padding: '4px 8px', minHeight: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {/* 患者信息 */}
                   {currentPatient && (
                     <div style={{
@@ -1005,15 +1054,15 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
                       </span>
                     </div>
                   )}
-                  {[
+                  {/* 标准病历字段 */}
+                  {([
                     { key: 'chief_complaint', label: '主诉' },
                     { key: 'present_illness', label: '现病史' },
                     { key: 'past_history', label: '既往史和其他病史' },
                     { key: 'physical_exam', label: '查体' },
                     { key: 'auxiliary_exam', label: '辅助检查' },
                     { key: 'diagnosis', label: '诊断' },
-                    { key: 'orders', label: '处理' },
-                  ].map((field) => (
+                  ] as const).map((field) => (
                     <div key={field.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <label style={{ fontSize: 12, fontWeight: 800, color: 'var(--toon-text)', fontFamily: 'var(--toon-font)' }}>
                         {field.label}
@@ -1048,6 +1097,30 @@ export default function OutpatientMode({ user, onBack }: OutpatientModeProps) {
                           }}
                         />
                       )}
+                    </div>
+                  ))}
+                  {([
+                    { key: 'orders_medication', label: '处理-药品' },
+                    { key: 'orders_exam', label: '处理-检查' },
+                    { key: 'orders_advice', label: '处理-建议' },
+                  ] as const).map((field) => (
+                    <div key={field.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <label style={{ fontSize: 12, fontWeight: 800, color: 'var(--toon-text)', fontFamily: 'var(--toon-font)' }}>
+                        {field.label}
+                      </label>
+                      <textarea
+                        value={outpatientRecord[field.key]}
+                        onChange={(e) => setOutpatientRecord(prev => ({ ...prev, [field.key]: e.target.value }))}
+                        disabled={isReviewMode}
+                        style={{
+                          width: '100%', minHeight: 60, padding: '8px 10px', fontSize: 13, fontWeight: 600,
+                          fontFamily: 'var(--toon-font)', lineHeight: 1.5,
+                          border: '2px solid var(--toon-border)', borderRadius: 'var(--toon-radius-sm)',
+                          background: isReviewMode ? '#f3f4f6' : '#fff',
+                          color: 'var(--toon-text)', resize: 'vertical',
+                          outline: 'none', boxSizing: 'border-box',
+                        }}
+                      />
                     </div>
                   ))}
                 </div>

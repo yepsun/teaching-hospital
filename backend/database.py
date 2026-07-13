@@ -149,7 +149,7 @@ class DatabaseManager:
             result = conn.execute(text(sql), params or {})
             return result.rowcount
 
-    # ==================== VSP 病例数据（JSON） ====================
+    # ==================== 病例数据（JSON） ====================
 
     def _get_cases_from_file(self, path: str, department: str) -> List[Dict[str, Any]]:
         """从指定文件读取并格式化病例数据"""
@@ -202,102 +202,132 @@ class DatabaseManager:
             logger.error(f"获取病例失败: {e}")
             return {"cases": []}
 
-    def get_vsp_cases_for_edit(self) -> Dict[str, Any]:
-        """获取所有VSP病例数据（用于编辑页面）"""
+    def _get_edit_cases_from_file(self, path: str) -> List[Dict[str, Any]]:
+        """从指定文件读取病例数据（编辑器用）"""
+        data = self._load_json(path)
+        return [{
+            "id": row.get('id'),
+            "case": str(row.get('case', '')),
+            "disease": str(row.get('disease', '')),
+            "avatar": row.get('avatar'),
+            "key_info": str(row.get('key_info', '')),
+            "voice": str(row.get('voice', 'longxiaoxia_v2')),
+        } for row in data.get("cases", [])]
+
+    def get_outpatient_cases_for_edit(self) -> Dict[str, Any]:
+        """获取所有门诊病例数据（用于编辑页面）"""
         try:
-            cases = []
-            for path in [CASES_OUTPATIENT_JSON, CASES_EMERGENCY_JSON]:
-                data = self._load_json(path)
-                for row in data.get("cases", []):
-                    cases.append({
-                        "id": row.get('id'),
-                        "case": str(row.get('case', '')),
-                        "disease": str(row.get('disease', '')),
-                        "avatar": row.get('avatar'),
-                        "key_info": str(row.get('key_info', '')),
-                        "voice": str(row.get('voice', 'longxiaoxia_v2')),
-                        "department": str(row.get('department', 'outpatient'))
-                    })
-            return {"cases": cases}
+            return {"cases": self._get_edit_cases_from_file(CASES_OUTPATIENT_JSON)}
         except Exception as e:
-            logger.error(f"获取VSP病例列表失败: {e}")
+            logger.error(f"获取门诊病例列表失败: {e}")
             return {"cases": []}
 
-    def get_vsp_case_detail(self, case_id: int) -> Optional[Dict[str, Any]]:
-        """获取单个VSP病例详情"""
+    def get_emergency_cases_for_edit(self) -> Dict[str, Any]:
+        """获取所有急诊病例数据（用于编辑页面）"""
         try:
-            for path in [CASES_OUTPATIENT_JSON, CASES_EMERGENCY_JSON]:
-                data = self._load_json(path)
-                for row in data.get("cases", []):
-                    if row.get('id') == case_id:
-                        return {
-                            "id": row.get('id'),
-                            "case": str(row.get('case', '')),
-                            "disease": str(row.get('disease', '')),
-                            "avatar": row.get('avatar'),
-                            "key_info": str(row.get('key_info', '')),
-                            "voice": str(row.get('voice', 'longxiaoxia_v2')),
-                            "fixed_prompt": str(row.get('fixed_prompt', '')),
-                            "fixed_scoring": str(row.get('fixed_scoring', '')),
-                            "department": str(row.get('department', 'outpatient'))
-                        }
+            return {"cases": self._get_edit_cases_from_file(CASES_EMERGENCY_JSON)}
+        except Exception as e:
+            logger.error(f"获取急诊病例列表失败: {e}")
+            return {"cases": []}
+
+    def _get_case_detail_from_file(self, path: str, case_id: int) -> Optional[Dict[str, Any]]:
+        """从指定文件获取单个病例详情"""
+        data = self._load_json(path)
+        for row in data.get("cases", []):
+            if row.get('id') == case_id:
+                return {
+                    "id": row.get('id'),
+                    "case": str(row.get('case', '')),
+                    "disease": str(row.get('disease', '')),
+                    "avatar": row.get('avatar'),
+                    "key_info": str(row.get('key_info', '')),
+                    "voice": str(row.get('voice', 'longxiaoxia_v2')),
+                    "fixed_prompt": str(row.get('fixed_prompt', '')),
+                    "fixed_scoring": str(row.get('fixed_scoring', '')),
+                }
+        return None
+
+    def get_outpatient_case_detail(self, case_id: int) -> Optional[Dict[str, Any]]:
+        """获取单个门诊病例详情"""
+        try:
+            return self._get_case_detail_from_file(CASES_OUTPATIENT_JSON, case_id)
+        except Exception as e:
+            logger.error(f"获取门诊病例详情失败: {e}")
             return None
+
+    def get_emergency_case_detail(self, case_id: int) -> Optional[Dict[str, Any]]:
+        """获取单个急诊病例详情"""
+        try:
+            return self._get_case_detail_from_file(CASES_EMERGENCY_JSON, case_id)
         except Exception as e:
-            logger.error(f"获取VSP病例详情失败: {e}")
+            logger.error(f"获取急诊病例详情失败: {e}")
             return None
 
-    def update_vsp_case(self, case_id: int, case_data: Dict[str, Any]) -> bool:
-        """更新VSP病例信息"""
+    def _update_case_in_file(self, path: str, case_id: int, case_data: Dict[str, Any]) -> bool:
+        """更新指定文件中的病例"""
+        data = self._load_json(path)
+        for case in data.get("cases", []):
+            if case.get('id') == case_id:
+                case['case'] = case_data.get('case', '')
+                case['disease'] = case_data.get('disease', '')
+                case['key_info'] = case_data.get('key_info', '')
+                case['voice'] = case_data.get('voice', 'longxiaoxia_v2')
+                case['fixed_prompt'] = case_data.get('fixed_prompt', '')
+                case['fixed_scoring'] = case_data.get('fixed_scoring', '')
+                self._save_json(path, data)
+                return True
+        return False
+
+    def update_outpatient_case(self, case_id: int, case_data: Dict[str, Any]) -> bool:
+        """更新门诊病例信息"""
         try:
-            dept = case_data.get('department', 'outpatient')
-            path = CASES_OUTPATIENT_JSON if dept == 'outpatient' else CASES_EMERGENCY_JSON
-            data = self._load_json(path)
-            for case in data.get("cases", []):
-                if case.get('id') == case_id:
-                    case['case'] = case_data.get('case', '')
-                    case['disease'] = case_data.get('disease', '')
-                    case['key_info'] = case_data.get('key_info', '')
-                    case['voice'] = case_data.get('voice', 'longxiaoxia_v2')
-                    case['fixed_prompt'] = case_data.get('fixed_prompt', '')
-                    case['fixed_scoring'] = case_data.get('fixed_scoring', '')
-                    case['department'] = dept
-                    self._save_json(path, data)
-                    return True
-            return False
+            return self._update_case_in_file(CASES_OUTPATIENT_JSON, case_id, case_data)
         except Exception as e:
-            logger.error(f"更新VSP病例失败: {e}")
+            logger.error(f"更新门诊病例失败: {e}")
             return False
 
-    def create_vsp_case(self, case_data: Dict[str, Any]) -> Optional[int]:
-        """创建新VSP病例"""
+    def update_emergency_case(self, case_id: int, case_data: Dict[str, Any]) -> bool:
+        """更新急诊病例信息"""
         try:
-            dept = case_data.get('department', 'outpatient')
-            path = CASES_OUTPATIENT_JSON if dept == 'outpatient' else CASES_EMERGENCY_JSON
-            data = self._load_json(path)
-            cases = data.get("cases", [])
-
-            # 从第一个病例获取模板
-            template = cases[0] if cases else {}
-            fixed_prompt = template.get('fixed_prompt', '')
-            fixed_scoring = template.get('fixed_scoring', '')
-
-            new_id = max([c.get('id', 0) for c in cases] + [0]) + 1
-            new_case = {
-                "id": new_id,
-                "case": case_data.get('case', ''),
-                "disease": case_data.get('disease', ''),
-                "key_info": case_data.get('key_info', ''),
-                "voice": case_data.get('voice', 'longxiaoxia_v2'),
-                "fixed_prompt": fixed_prompt,
-                "fixed_scoring": fixed_scoring,
-                "department": dept,
-                "avatar": None
-            }
-            cases.append(new_case)
-            self._save_json(path, data)
-            return new_id
+            return self._update_case_in_file(CASES_EMERGENCY_JSON, case_id, case_data)
         except Exception as e:
-            logger.error(f"创建VSP病例失败: {e}")
+            logger.error(f"更新急诊病例失败: {e}")
+            return False
+
+    def _create_case_in_file(self, path: str, case_data: Dict[str, Any]) -> Optional[int]:
+        """在指定文件中创建新病例"""
+        data = self._load_json(path)
+        cases = data.get("cases", [])
+        template = cases[0] if cases else {}
+        new_id = max([c.get('id', 0) for c in cases] + [0]) + 1
+        new_case = {
+            "id": new_id,
+            "case": case_data.get('case', ''),
+            "disease": case_data.get('disease', ''),
+            "key_info": case_data.get('key_info', ''),
+            "voice": case_data.get('voice', 'longxiaoxia_v2'),
+            "fixed_prompt": template.get('fixed_prompt', ''),
+            "fixed_scoring": template.get('fixed_scoring', ''),
+            "avatar": None
+        }
+        cases.append(new_case)
+        self._save_json(path, data)
+        return new_id
+
+    def create_outpatient_case(self, case_data: Dict[str, Any]) -> Optional[int]:
+        """创建门诊病例"""
+        try:
+            return self._create_case_in_file(CASES_OUTPATIENT_JSON, case_data)
+        except Exception as e:
+            logger.error(f"创建门诊病例失败: {e}")
+            return None
+
+    def create_emergency_case(self, case_data: Dict[str, Any]) -> Optional[int]:
+        """创建急诊病例"""
+        try:
+            return self._create_case_in_file(CASES_EMERGENCY_JSON, case_data)
+        except Exception as e:
+            logger.error(f"创建急诊病例失败: {e}")
             return None
 
     # ==================== Exam 病例数据（JSON） ====================
@@ -768,16 +798,28 @@ class DatabaseManager:
                     staff_id TEXT UNIQUE NOT NULL,
                     personnel TEXT NOT NULL,
                     password TEXT DEFAULT '',
-                    auth_vsp TEXT DEFAULT 'yes',
-                    auth_game TEXT DEFAULT 'yes',
+                    auth_outpatient TEXT DEFAULT 'yes',
+                    auth_emergency TEXT DEFAULT 'yes',
+                    auth_ward TEXT DEFAULT 'yes',
                     auth_exam TEXT DEFAULT 'yes',
                     auth_VSP_edit TEXT DEFAULT 'no',
+                    auth_outpatient_edit TEXT DEFAULT 'no',
+                    auth_emergency_edit TEXT DEFAULT 'no',
                     auth_exam_edit TEXT DEFAULT 'no',
-                    auth_game_edit TEXT DEFAULT 'no',
+                    auth_ward_edit TEXT DEFAULT 'no',
                     auth_administrator TEXT DEFAULT 'no',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            # 迁移：为新数据库添加 auth_outpatient_edit、auth_emergency_edit 列（已有表则忽略）
+            try:
+                self.execute_write("ALTER TABLE users ADD COLUMN auth_outpatient_edit TEXT DEFAULT 'no'")
+            except Exception:
+                pass
+            try:
+                self.execute_write("ALTER TABLE users ADD COLUMN auth_emergency_edit TEXT DEFAULT 'no'")
+            except Exception:
+                pass
             return True
         except Exception as e:
             logger.error(f"初始化用户表失败: {e}")
@@ -830,12 +872,15 @@ class DatabaseManager:
                 "name": row.get('name'),
                 "staff_id": row.get('staff_id'),
                 "personnel": row.get('personnel'),
-                "auth_vsp": row.get('auth_vsp', 'yes'),
-                "auth_game": row.get('auth_game', 'yes'),
+                "auth_outpatient": row.get('auth_outpatient', 'yes'),
+                "auth_emergency": row.get('auth_emergency', 'yes'),
+                "auth_ward": row.get('auth_ward', 'yes'),
                 "auth_exam": row.get('auth_exam', 'yes'),
                 "auth_VSP_edit": row.get('auth_VSP_edit', 'no'),
+                "auth_outpatient_edit": row.get('auth_outpatient_edit', 'no'),
+                "auth_emergency_edit": row.get('auth_emergency_edit', 'no'),
                 "auth_exam_edit": row.get('auth_exam_edit', 'no'),
-                "auth_game_edit": row.get('auth_game_edit', 'no'),
+                "auth_ward_edit": row.get('auth_ward_edit', 'no'),
                 "auth_administrator": row.get('auth_administrator', 'no')
             }
             return True, "登录成功", user_info
@@ -858,12 +903,15 @@ class DatabaseManager:
                     "name": row.get('name'),
                     "staff_id": row.get('staff_id'),
                     "personnel": row.get('personnel'),
-                    "auth_vsp": row.get('auth_vsp', 'yes'),
-                    "auth_game": row.get('auth_game', 'yes'),
+                    "auth_outpatient": row.get('auth_outpatient', 'yes'),
+                    "auth_emergency": row.get('auth_emergency', 'yes'),
+                    "auth_ward": row.get('auth_ward', 'yes'),
                     "auth_exam": row.get('auth_exam', 'yes'),
                     "auth_VSP_edit": row.get('auth_VSP_edit', 'no'),
+                    "auth_outpatient_edit": row.get('auth_outpatient_edit', 'no'),
+                    "auth_emergency_edit": row.get('auth_emergency_edit', 'no'),
                     "auth_exam_edit": row.get('auth_exam_edit', 'no'),
-                    "auth_game_edit": row.get('auth_game_edit', 'no')
+                    "auth_ward_edit": row.get('auth_ward_edit', 'no')
                 }
             return None
         except Exception as e:
@@ -876,10 +924,11 @@ class DatabaseManager:
     def get_all_users(self) -> Dict[str, Any]:
         """获取所有用户列表"""
         try:
+            self.init_users_table()
             rows = self.execute_query("""
                 SELECT id, name, staff_id, personnel, password,
-                       auth_vsp, auth_game, auth_exam,
-                       auth_VSP_edit, auth_exam_edit, auth_game_edit, auth_administrator
+                       auth_outpatient, auth_emergency, auth_ward, auth_exam,
+                       auth_VSP_edit, auth_outpatient_edit, auth_emergency_edit, auth_exam_edit, auth_ward_edit, auth_administrator
                 FROM users
             """)
 
@@ -894,12 +943,15 @@ class DatabaseManager:
                     "staff_id": str(row.get('staff_id', '')),
                     "personnel": str(row.get('personnel', '')),
                     "password": str(row.get('password', '')) if row.get('password') else '',
-                    "auth_vsp": str(row.get('auth_vsp', 'yes')),
-                    "auth_game": str(row.get('auth_game', 'yes')),
+                    "auth_outpatient": str(row.get('auth_outpatient', 'yes')),
+                    "auth_emergency": str(row.get('auth_emergency', 'yes')),
+                    "auth_ward": str(row.get('auth_ward', 'yes')),
                     "auth_exam": str(row.get('auth_exam', 'yes')),
                     "auth_VSP_edit": str(row.get('auth_VSP_edit', 'no')),
+                    "auth_outpatient_edit": str(row.get('auth_outpatient_edit', 'no')),
+                    "auth_emergency_edit": str(row.get('auth_emergency_edit', 'no')),
                     "auth_exam_edit": str(row.get('auth_exam_edit', 'no')),
-                    "auth_game_edit": str(row.get('auth_game_edit', 'no')),
+                    "auth_ward_edit": str(row.get('auth_ward_edit', 'no')),
                     "auth_administrator": str(row.get('auth_administrator', 'no'))
                 })
 
@@ -912,10 +964,11 @@ class DatabaseManager:
     def get_user_detail_by_id(self, user_id: int) -> Optional[Dict[str, Any]]:
         """根据ID获取用户详情"""
         try:
+            self.init_users_table()
             row = self.execute_query(
                 """SELECT id, name, staff_id, personnel, password,
-                   auth_vsp, auth_game, auth_exam,
-                   auth_VSP_edit, auth_exam_edit, auth_game_edit, auth_administrator
+                   auth_outpatient, auth_emergency, auth_ward, auth_exam,
+                   auth_VSP_edit, auth_outpatient_edit, auth_emergency_edit, auth_exam_edit, auth_ward_edit, auth_administrator
                    FROM users WHERE id = :id""",
                 {"id": user_id},
                 fetch_one=True
@@ -930,12 +983,15 @@ class DatabaseManager:
                 "staff_id": str(row.get('staff_id', '')),
                 "personnel": str(row.get('personnel', '')),
                 "password": str(row.get('password', '')) if row.get('password') else '',
-                "auth_vsp": str(row.get('auth_vsp', 'yes')),
-                "auth_game": str(row.get('auth_game', 'yes')),
+                "auth_outpatient": str(row.get('auth_outpatient', 'yes')),
+                "auth_emergency": str(row.get('auth_emergency', 'yes')),
+                "auth_ward": str(row.get('auth_ward', 'yes')),
                 "auth_exam": str(row.get('auth_exam', 'yes')),
                 "auth_VSP_edit": str(row.get('auth_VSP_edit', 'no')),
+                    "auth_outpatient_edit": str(row.get('auth_outpatient_edit', 'no')),
+                    "auth_emergency_edit": str(row.get('auth_emergency_edit', 'no')),
                 "auth_exam_edit": str(row.get('auth_exam_edit', 'no')),
-                "auth_game_edit": str(row.get('auth_game_edit', 'no')),
+                "auth_ward_edit": str(row.get('auth_ward_edit', 'no')),
                 "auth_administrator": str(row.get('auth_administrator', 'no'))
             }
         except Exception as e:
@@ -954,12 +1010,15 @@ class DatabaseManager:
                         staff_id = :staff_id,
                         personnel = :personnel,
                         password = :password,
-                        auth_vsp = :auth_vsp,
-                        auth_game = :auth_game,
+                        auth_outpatient = :auth_outpatient,
+                        auth_emergency = :auth_emergency,
+                        auth_ward = :auth_ward,
                         auth_exam = :auth_exam,
                         auth_VSP_edit = :auth_VSP_edit,
+                        auth_outpatient_edit = :auth_outpatient_edit,
+                        auth_emergency_edit = :auth_emergency_edit,
                         auth_exam_edit = :auth_exam_edit,
-                        auth_game_edit = :auth_game_edit,
+                        auth_ward_edit = :auth_ward_edit,
                         auth_administrator = :auth_administrator
                     WHERE id = :id""",
                     {
@@ -968,12 +1027,15 @@ class DatabaseManager:
                         "staff_id": user_data.get('staff_id', ''),
                         "personnel": user_data.get('personnel', ''),
                         "password": password,
-                        "auth_vsp": user_data.get('auth_vsp', 'yes'),
-                        "auth_game": user_data.get('auth_game', 'yes'),
+                        "auth_outpatient": user_data.get('auth_outpatient', 'yes'),
+                        "auth_emergency": user_data.get('auth_emergency', 'yes'),
+                        "auth_ward": user_data.get('auth_ward', 'yes'),
                         "auth_exam": user_data.get('auth_exam', 'yes'),
                         "auth_VSP_edit": user_data.get('auth_VSP_edit', 'no'),
+                        "auth_outpatient_edit": user_data.get('auth_outpatient_edit', 'no'),
+                        "auth_emergency_edit": user_data.get('auth_emergency_edit', 'no'),
                         "auth_exam_edit": user_data.get('auth_exam_edit', 'no'),
-                        "auth_game_edit": user_data.get('auth_game_edit', 'no'),
+                        "auth_ward_edit": user_data.get('auth_ward_edit', 'no'),
                         "auth_administrator": user_data.get('auth_administrator', 'no')
                     }
                 )
@@ -983,12 +1045,15 @@ class DatabaseManager:
                         name = :name,
                         staff_id = :staff_id,
                         personnel = :personnel,
-                        auth_vsp = :auth_vsp,
-                        auth_game = :auth_game,
+                        auth_outpatient = :auth_outpatient,
+                        auth_emergency = :auth_emergency,
+                        auth_ward = :auth_ward,
                         auth_exam = :auth_exam,
                         auth_VSP_edit = :auth_VSP_edit,
+                        auth_outpatient_edit = :auth_outpatient_edit,
+                        auth_emergency_edit = :auth_emergency_edit,
                         auth_exam_edit = :auth_exam_edit,
-                        auth_game_edit = :auth_game_edit,
+                        auth_ward_edit = :auth_ward_edit,
                         auth_administrator = :auth_administrator
                     WHERE id = :id""",
                     {
@@ -996,12 +1061,15 @@ class DatabaseManager:
                         "name": user_data.get('name', ''),
                         "staff_id": user_data.get('staff_id', ''),
                         "personnel": user_data.get('personnel', ''),
-                        "auth_vsp": user_data.get('auth_vsp', 'yes'),
-                        "auth_game": user_data.get('auth_game', 'yes'),
+                        "auth_outpatient": user_data.get('auth_outpatient', 'yes'),
+                        "auth_emergency": user_data.get('auth_emergency', 'yes'),
+                        "auth_ward": user_data.get('auth_ward', 'yes'),
                         "auth_exam": user_data.get('auth_exam', 'yes'),
                         "auth_VSP_edit": user_data.get('auth_VSP_edit', 'no'),
+                        "auth_outpatient_edit": user_data.get('auth_outpatient_edit', 'no'),
+                        "auth_emergency_edit": user_data.get('auth_emergency_edit', 'no'),
                         "auth_exam_edit": user_data.get('auth_exam_edit', 'no'),
-                        "auth_game_edit": user_data.get('auth_game_edit', 'no'),
+                        "auth_ward_edit": user_data.get('auth_ward_edit', 'no'),
                         "auth_administrator": user_data.get('auth_administrator', 'no')
                     }
                 )
@@ -1026,6 +1094,8 @@ class DatabaseManager:
         self.init_emergency_sessions_table()
         self.init_emergency_records_table()
         self.init_emergency_evaluations_table()
+        self.init_emergency_progress_table()
+        self.init_emergency_week_state_table()
         self.init_adventure_sessions_table()
         self.init_adventure_evaluations_table()
         self._migrate_specialty_columns()
@@ -1034,6 +1104,7 @@ class DatabaseManager:
         self._migrate_timeline_events_column()
         self._migrate_pool_id_column()
         self._migrate_user_progress_domain_columns()
+        self._migrate_generated_cases_emergency_data()
         self._seed_case_templates()
 
     def _migrate_specialty_columns(self):
@@ -1100,6 +1171,17 @@ class DatabaseManager:
                 logger.info("generated_cases 表已添加 pool_id 字段")
         except Exception as e:
             logger.error(f"迁移 generated_cases pool_id 字段失败: {e}")
+
+    def _migrate_generated_cases_emergency_data(self):
+        """为 generated_cases 添加 emergency_data 字段（急诊专用）"""
+        try:
+            cols = self.execute_query("PRAGMA table_info(generated_cases)")
+            col_names = [c['name'] for c in cols]
+            if 'emergency_data' not in col_names:
+                self.execute_write("ALTER TABLE generated_cases ADD COLUMN emergency_data TEXT DEFAULT '{}'")
+                logger.info("generated_cases 表已添加 emergency_data 字段")
+        except Exception as e:
+            logger.error(f"迁移 emergency_data 字段失败: {e}")
 
     def _migrate_user_progress_domain_columns(self):
         """为 user_progress 添加六维评分字段（兼容性迁移）"""
@@ -1194,6 +1276,42 @@ class DatabaseManager:
             logger.error(f"初始化门诊周状态表失败: {e}")
             return False
 
+    def init_emergency_progress_table(self) -> bool:
+        """初始化急诊用户进度表"""
+        try:
+            self.execute_write("""
+                CREATE TABLE IF NOT EXISTS emergency_progress (
+                    user_id TEXT PRIMARY KEY,
+                    current_week INTEGER DEFAULT 1,
+                    current_day INTEGER DEFAULT 1,
+                    completed_count INTEGER DEFAULT 0,
+                    total_score REAL DEFAULT 0.0,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            return True
+        except Exception as e:
+            logger.error(f"初始化急诊用户进度表失败: {e}")
+            return False
+
+    def init_emergency_week_state_table(self) -> bool:
+        """初始化急诊周状态表"""
+        try:
+            self.execute_write("""
+                CREATE TABLE IF NOT EXISTS emergency_week_state (
+                    user_id TEXT PRIMARY KEY,
+                    week_number INTEGER DEFAULT 1,
+                    daily_patients TEXT DEFAULT '{}',
+                    completed_patients TEXT DEFAULT '[]',
+                    current_patient_index INTEGER DEFAULT 0,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            return True
+        except Exception as e:
+            logger.error(f"初始化急诊周状态表失败: {e}")
+            return False
+
     def init_generated_cases_table(self) -> bool:
         """初始化动态生成病例缓存表"""
         try:
@@ -1249,6 +1367,7 @@ class DatabaseManager:
                     regional_exam TEXT,
                     structured_auxiliary_exam TEXT,
                     timeline_events TEXT,
+                    type TEXT DEFAULT 'outpatient',
                     status TEXT DEFAULT 'pending_review',
                     review_comment TEXT,
                     reviewed_by TEXT,
@@ -1257,6 +1376,46 @@ class DatabaseManager:
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            # 迁移：为已有数据库添加 type 和 auth_emergency_edit 列（已有则忽略）
+            try:
+                self.execute_write("ALTER TABLE case_pool ADD COLUMN type TEXT DEFAULT 'outpatient'")
+            except Exception:
+                pass
+            
+            # 迁移：为已有数据库添加新字段（已有则忽略）
+            try:
+                self.execute_write('ALTER TABLE case_pool ADD COLUMN "case" TEXT DEFAULT \'\'')
+            except Exception:
+                pass
+            try:
+                self.execute_write("ALTER TABLE case_pool ADD COLUMN disease TEXT DEFAULT ''")
+            except Exception:
+                pass
+            try:
+                self.execute_write("ALTER TABLE case_pool ADD COLUMN key_info TEXT DEFAULT ''")
+            except Exception:
+                pass
+            try:
+                self.execute_write("ALTER TABLE case_pool ADD COLUMN fixed_prompt TEXT DEFAULT ''")
+            except Exception:
+                pass
+            try:
+                self.execute_write("ALTER TABLE case_pool ADD COLUMN fixed_scoring TEXT DEFAULT ''")
+            except Exception:
+                pass
+            try:
+                self.execute_write("ALTER TABLE case_pool ADD COLUMN department TEXT DEFAULT 'outpatient'")
+            except Exception:
+                pass
+            try:
+                self.execute_write("ALTER TABLE case_pool ADD COLUMN emergency_data TEXT DEFAULT '{}'")
+            except Exception:
+                pass
+            try:
+                self.execute_write("ALTER TABLE case_pool ADD COLUMN final_diagnosis TEXT DEFAULT ''")
+            except Exception:
+                pass
+            
             logger.info("case_pool 表初始化成功")
             return True
         except Exception as e:
@@ -1333,8 +1492,9 @@ class DatabaseManager:
             return False
 
     def init_outpatient_records_table(self) -> bool:
-        """初始化门诊病历表"""
+        """初始化门诊病历表（含旧表结构迁移）"""
         try:
+            # 1. 确保表存在（使用最新完整结构）
             self.execute_write("""
                 CREATE TABLE IF NOT EXISTS outpatient_records (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1346,11 +1506,40 @@ class DatabaseManager:
                     physical_exam TEXT DEFAULT '',
                     auxiliary_exam TEXT DEFAULT '',
                     diagnosis TEXT DEFAULT '',
-                    orders TEXT DEFAULT '',
+                    orders_medication TEXT DEFAULT '',
+                    orders_exam TEXT DEFAULT '',
+                    orders_advice TEXT DEFAULT '',
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(user_id, patient_id)
                 )
             """)
+            # 2. 兼容旧表：补齐缺失列（CREATE TABLE IF NOT EXISTS 不会修改已存在的表）
+            existing_cols = {
+                r["name"] for r in self.execute_query("PRAGMA table_info(outpatient_records)")
+            }
+            for col, col_type in [
+                ("orders_medication", "TEXT DEFAULT ''"),
+                ("orders_exam", "TEXT DEFAULT ''"),
+                ("orders_advice", "TEXT DEFAULT ''"),
+            ]:
+                if col not in existing_cols:
+                    try:
+                        self.execute_write(
+                            f"ALTER TABLE outpatient_records ADD COLUMN {col} {col_type}"
+                        )
+                    except Exception as e:
+                        logger.error(f"迁移门诊病历表列失败 {col}: {e}")
+            # 3. 旧表可能使用单一 orders 列，迁移其数据到 orders_medication
+            if "orders" in existing_cols and "orders_medication" in existing_cols:
+                try:
+                    self.execute_write(
+                        """UPDATE outpatient_records
+                           SET orders_medication = orders
+                           WHERE (orders_medication IS NULL OR orders_medication = '')
+                             AND orders IS NOT NULL AND orders != ''"""
+                    )
+                except Exception as e:
+                    logger.error(f"迁移旧 orders 数据失败: {e}")
             return True
         except Exception as e:
             logger.error(f"初始化门诊病历表失败: {e}")
@@ -1466,10 +1655,10 @@ class DatabaseManager:
                 """INSERT OR REPLACE INTO outpatient_records
                     (user_id, patient_id, chief_complaint, present_illness,
                      past_history, physical_exam, auxiliary_exam, diagnosis,
-                     orders, updated_at)
+                     orders_medication, orders_exam, orders_advice, updated_at)
                     VALUES (:user_id, :patient_id, :chief_complaint, :present_illness,
                             :past_history, :physical_exam, :auxiliary_exam, :diagnosis,
-                            :orders, CURRENT_TIMESTAMP)""",
+                            :orders_medication, :orders_exam, :orders_advice, CURRENT_TIMESTAMP)""",
                 {
                     "user_id": user_id,
                     "patient_id": patient_id,
@@ -1479,7 +1668,9 @@ class DatabaseManager:
                     "physical_exam": record.get("physical_exam", ""),
                     "auxiliary_exam": record.get("auxiliary_exam", ""),
                     "diagnosis": record.get("diagnosis", ""),
-                    "orders": record.get("orders", ""),
+                    "orders_medication": record.get("orders_medication", ""),
+                    "orders_exam": record.get("orders_exam", ""),
+                    "orders_advice": record.get("orders_advice", ""),
                 }
             )
             return True
@@ -1681,6 +1872,18 @@ class DatabaseManager:
                 {"name": "发热待查", "specialty": "普通内科",
                  "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。你因为{chief_complaint}来到内科门诊。近2周反复发热，体温波动在38-39.5℃之间，伴乏力、食欲减退。曾自行服用退烧药，热退后复升。无明确寒战、咳嗽、腹痛、尿频等局部症状。{hidden_info}",
                  "diagnostic_complexity": 3, "info_noise_level": 3, "communication_challenge": 2},
+                {"name": "甲状腺功能亢进症", "specialty": "普通内科",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。你因为{chief_complaint}来到内科门诊。近3个月明显消瘦、心悸、手抖、怕热多汗，食欲亢进但体重却下降约5公斤。脾气急躁，睡眠差，家人发现颈部增粗、双眼突出。{hidden_info}",
+                 "diagnostic_complexity": 2, "info_noise_level": 2, "communication_challenge": 2},
+                {"name": "血脂异常", "specialty": "普通内科",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。你因为{chief_complaint}来到内科门诊。体检发现血脂升高2年，总胆固醇及低密度脂蛋白偏高。平时饮食偏油腻，缺乏运动，体型肥胖。偶有头晕、胸闷，休息后可缓解。{hidden_info}",
+                 "diagnostic_complexity": 1, "info_noise_level": 1, "communication_challenge": 1},
+                {"name": "原发性骨质疏松症", "specialty": "普通内科",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。你因为{chief_complaint}来到内科门诊。绝经后女性/老年男性，近1年反复腰背酸痛，身高变矮约3cm，轻微外力下曾发生腕部骨折。日常活动减少，担心再次骨折。{hidden_info}",
+                 "diagnostic_complexity": 2, "info_noise_level": 2, "communication_challenge": 2},
+                {"name": "睡眠障碍", "specialty": "普通内科",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。你因为{chief_complaint}来到内科门诊。近半年严重失眠，入睡困难、易醒、早醒，每晚睡眠不足4小时，白天精神差、注意力不集中、记忆力下降。曾尝试安神药物效果不佳。{hidden_info}",
+                 "diagnostic_complexity": 2, "info_noise_level": 2, "communication_challenge": 1},
 
                 # 呼吸科
                 {"name": "慢性阻塞性肺疾病急性加重", "specialty": "呼吸科",
@@ -1815,15 +2018,121 @@ class DatabaseManager:
                 {"name": "结核性脑膜炎", "specialty": "感染科",
                  "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。你因为{chief_complaint}来到内科门诊。近2周低热、头痛、呕吐，头痛以晨起为重，伴颈项僵硬、畏光。近3天精神萎靡，反应迟钝。{hidden_info}",
                  "diagnostic_complexity": 4, "info_noise_level": 4, "communication_challenge": 3},
-                {"name": "艾滋病合并肺孢子菌肺炎", "specialty": "感染科",
+                 {"name": "艾滋病合并肺孢子菌肺炎", "specialty": "感染科",
                  "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。你因为{chief_complaint}来到内科门诊。近1个月反复低热、干咳、进行性呼吸困难，活动后明显加重。近半年体重下降10公斤，伴反复口腔溃疡、腹泻。{hidden_info}",
                  "diagnostic_complexity": 4, "info_noise_level": 3, "communication_challenge": 3},
+
+                # ─── 急诊模板 ─────────────────────────────────
+                # 心血管系统
+                {"name": "急性ST段抬高型心肌梗死", "specialty": "心血管系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由家属送至急诊。1小时前突发胸骨后剧烈压榨样疼痛，放射至左肩及后背，伴大汗淋漓、恶心、濒死感。含服硝酸甘油2次无效。有高血压及糖尿病史。{hidden_info}",
+                 "diagnostic_complexity": 3, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
+                {"name": "急性非ST段抬高型心肌梗死", "specialty": "心血管系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}来急诊就诊。近2天反复发作静息性胸痛，每次持续10-20分钟，含服硝酸甘油可暂时缓解。有冠心病史，长期吸烟。今日胸痛再发且持续时间延长。{hidden_info}",
+                 "diagnostic_complexity": 4, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
+                {"name": "急性心力衰竭（肺水肿）", "specialty": "心血管系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}被家人送至急诊。近3天呼吸困难进行性加重，不能平卧，咳粉红色泡沫样痰。双下肢明显水肿，尿量减少。既往有冠心病、高血压病史多年，平时服药不规律。{hidden_info}",
+                 "diagnostic_complexity": 4, "info_noise_level": 3, "communication_challenge": 2, "department": "emergency"},
+                {"name": "高血压急症", "specialty": "心血管系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}来急诊就诊。剧烈头痛、视物模糊、恶心呕吐，伴心悸、胸闷。平素血压控制不佳，最高达210/130mmHg，未规律服药。{hidden_info}",
+                 "diagnostic_complexity": 3, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
+                {"name": "主动脉夹层", "specialty": "心血管系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}被家属送至急诊。突发胸背部撕裂样剧痛，向前胸及腹部放射，伴大汗、烦躁不安。有高血压病史10年，未规范治疗。测量双上肢血压相差30mmHg。{hidden_info}",
+                 "diagnostic_complexity": 5, "info_noise_level": 4, "communication_challenge": 3, "department": "emergency"},
+                {"name": "急性心包炎", "specialty": "心血管系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}来急诊就诊。2天前发热后出现胸骨后锐痛，深呼吸及平卧位时加重，坐起前倾位可缓解。伴低热、乏力。1周前曾有上呼吸道感染史。{hidden_info}",
+                 "diagnostic_complexity": 3, "info_noise_level": 2, "communication_challenge": 1, "department": "emergency"},
+
+                # 呼吸系统
+                {"name": "COPD急性加重", "specialty": "呼吸系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}被家人送至急诊。有慢性阻塞性肺疾病15年，吸烟史40年，平时长期家庭氧疗。3天前受凉后咳嗽加重、咳黄色脓痰，呼吸困难进行性加重，夜间不能平卧，静息时即感气促。{hidden_info}",
+                 "diagnostic_complexity": 3, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
+                {"name": "急性呼吸衰竭", "specialty": "呼吸系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由120送至急诊。进行性呼吸困难1天，伴口唇发绀、烦躁不安、意识模糊。既往有间质性肺病病史。家中氧疗效果差，血氧饱和度持续低于85%。{hidden_info}",
+                 "diagnostic_complexity": 5, "info_noise_level": 3, "communication_challenge": 3, "department": "emergency"},
+                {"name": "肺栓塞", "specialty": "呼吸系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由家属送至急诊。1小时前如厕后突发胸痛、呼吸困难，伴咯血少量。有下肢深静脉血栓史，1周前因骨折卧床5天。{hidden_info}",
+                 "diagnostic_complexity": 4, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
+                {"name": "重症哮喘", "specialty": "呼吸系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}被家人送至急诊。哮喘病史20年，近2天接触宠物毛发后喘息加重，端坐呼吸，不能说话完整句子。吸入沙丁胺醇无效。口唇稍发绀，大汗淋漓。{hidden_info}",
+                 "diagnostic_complexity": 3, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
+                {"name": "张力性气胸", "specialty": "呼吸系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由同事送至急诊。半小时前工作中突发右侧胸痛、极度呼吸困难，呈进行性加重。伴烦躁不安、口唇发绀。气管向左侧偏移，右侧胸廓饱满，叩诊鼓音。{hidden_info}",
+                 "diagnostic_complexity": 4, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
+                {"name": "急性呼吸窘迫综合征", "specialty": "呼吸系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由ICU转入急诊观察。重症肺炎治疗3天后，呼吸困难反而加重，氧合指数持续下降，需高浓度吸氧。双肺弥漫性浸润影。无慢性肺病史。{hidden_info}",
+                 "diagnostic_complexity": 5, "info_noise_level": 3, "communication_challenge": 3, "department": "emergency"},
+
+                # 神经系统
+                {"name": "急性缺血性脑卒中", "specialty": "神经系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由家属送至急诊。2小时前休息时突然出现右侧肢体无力、不能持物、行走困难，伴言语含糊不清、口角歪斜。有高血压、房颤病史。{hidden_info}",
+                 "diagnostic_complexity": 3, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
+                {"name": "基底节区脑出血", "specialty": "神经系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由家属送至急诊。1小时前情绪激动后突发剧烈头痛、恶心呕吐，随即意识模糊、右侧肢体偏瘫。既往高血压病史多年，服药不规律。{hidden_info}",
+                 "diagnostic_complexity": 4, "info_noise_level": 3, "communication_challenge": 3, "department": "emergency"},
+                {"name": "颅内感染（脑膜炎）", "specialty": "神经系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由家属送至急诊。近3天高热40℃、剧烈头痛、喷射性呕吐，伴颈项强直、畏光、精神萎靡。意识逐渐模糊，呼之反应迟钝。{hidden_info}",
+                 "diagnostic_complexity": 4, "info_noise_level": 3, "communication_challenge": 3, "department": "emergency"},
+                {"name": "癫痫持续状态", "specialty": "神经系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由120送至急诊。半小时前突发四肢抽搐、牙关紧闭、口吐白沫、意识丧失，持续5分钟以上，间歇期意识未恢复。既往有癫痫病史，但近期自行停药。{hidden_info}",
+                 "diagnostic_complexity": 4, "info_noise_level": 2, "communication_challenge": 3, "department": "emergency"},
+                {"name": "蛛网膜下腔出血", "specialty": "神经系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由家属送至急诊。2小时前用力排便后突发剧烈头痛，患者自述\"生平最严重的头痛\"，伴恶心呕吐、颈后部疼痛。意识模糊，烦躁不安。{hidden_info}",
+                 "diagnostic_complexity": 5, "info_noise_level": 3, "communication_challenge": 3, "department": "emergency"},
+
+                # 消化系统
+                {"name": "急性胰腺炎", "specialty": "消化系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由家属送至急诊。昨晚大量饮酒及暴饮暴食后，突发的上腹部持续性剧烈疼痛，向背部放射，伴恶心呕吐，呕吐后疼痛不缓解。有胆囊结石病史。{hidden_info}",
+                 "diagnostic_complexity": 3, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
+                {"name": "上消化道出血（食管静脉曲张破裂）", "specialty": "消化系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由家属送至急诊。半小时前呕出大量鲜红色血液，总量约500ml，伴头晕、心慌、冷汗、黑便。有乙肝肝硬化病史15年，未规律随访。{hidden_info}",
+                 "diagnostic_complexity": 4, "info_noise_level": 3, "communication_challenge": 3, "department": "emergency"},
+                {"name": "消化道穿孔", "specialty": "消化系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由家属送至急诊。3小时前突发上腹部刀割样剧痛，迅速波及全腹，伴恶心呕吐。患者蜷缩体位，不敢活动。有消化性溃疡病史5年，近期服用阿司匹林。{hidden_info}",
+                 "diagnostic_complexity": 4, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
+                {"name": "急性肠梗阻", "specialty": "消化系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}来急诊就诊。腹痛、腹胀进行性加重2天，伴恶心呕吐，呕吐物为黄绿色液体，肛门停止排便排气。既往有腹部手术史（阑尾切除术）。{hidden_info}",
+                 "diagnostic_complexity": 3, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
+                {"name": "急性胆管炎", "specialty": "消化系统",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由家属送至急诊。近2天右上腹痛、寒战高热（体温39.8℃），今日发现皮肤巩膜黄染。既往有胆囊结石、胆囊炎病史。尿色如浓茶。{hidden_info}",
+                 "diagnostic_complexity": 4, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
+
+                # 中毒与环境
+                {"name": "急性有机磷中毒", "specialty": "中毒与环境",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由家属送至急诊。约1小时前家人发现您意识模糊、口吐白沫、全身大汗淋漓、大小便失禁。身旁发现空瓶（有机磷农药）。呼吸有特殊大蒜味。{hidden_info}",
+                 "diagnostic_complexity": 3, "info_noise_level": 2, "communication_challenge": 3, "department": "emergency"},
+                {"name": "一氧化碳中毒", "specialty": "中毒与环境",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由120送至急诊。在密闭房间内使用煤炉取暖后被发现意识不清、呼之不应。现场有煤炉燃烧不完全。皮肤黏膜呈樱桃红色。{hidden_info}",
+                 "diagnostic_complexity": 3, "info_noise_level": 2, "communication_challenge": 3, "department": "emergency"},
+                {"name": "热射病", "specialty": "中毒与环境",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由同事送至急诊。高温环境下户外作业4小时后突然晕倒，意识不清，皮肤干热无汗，体温41.2℃。既往体健，无特殊病史。{hidden_info}",
+                 "diagnostic_complexity": 4, "info_noise_level": 2, "communication_challenge": 3, "department": "emergency"},
+                {"name": "过敏性休克", "specialty": "中毒与环境",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由家属送至急诊。输液/服药后约10分钟突发全身瘙痒、荨麻疹、喉头阻塞感、呼吸困难、声音嘶哑、头晕、眼前发黑。既往有青霉素/头孢类药物过敏史。{hidden_info}",
+                 "diagnostic_complexity": 3, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
+
+                # 全身性急症
+                {"name": "脓毒性休克", "specialty": "全身性急症",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由家属送至急诊。近3天寒战、高热，体温波动在39-40℃，伴意识模糊、呼吸急促、尿量极少。有糖尿病史，左足有皮肤破溃感染灶。{hidden_info}",
+                 "diagnostic_complexity": 5, "info_noise_level": 3, "communication_challenge": 3, "department": "emergency"},
+                {"name": "多发性创伤", "specialty": "全身性急症",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由120送至急诊。遭遇交通事故，车辆严重变形，被救出时意识模糊。头部、胸部、腹部及右下肢多处受伤，右下肢明显畸形、开放伤口。{hidden_info}",
+                 "diagnostic_complexity": 5, "info_noise_level": 4, "communication_challenge": 3, "department": "emergency"},
+                {"name": "DKA（糖尿病酮症酸中毒）", "specialty": "全身性急症",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}由家属送至急诊。1型糖尿病史，近3天停用胰岛素后出现恶心呕吐、腹痛、极度口渴、多尿，呼吸深大急促（Kussmaul呼吸），呼出气体有烂苹果味。{hidden_info}",
+                 "diagnostic_complexity": 4, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
+                {"name": "急性输血反应", "specialty": "全身性急症",
+                 "base_prompt": "你是一位{age}岁{gender}患者，名叫{patient_name}。因{chief_complaint}在输血过程中被护士发现。输血开始约30分钟后突发寒战、高热、腰痛、面色潮红、呼吸困难、血压下降。既往有输血史。{hidden_info}",
+                 "diagnostic_complexity": 3, "info_noise_level": 2, "communication_challenge": 2, "department": "emergency"},
             ]
 
             for t in templates:
+                # 确保每个模板都有 department 字段（门诊模板默认为 outpatient）
+                t.setdefault("department", "outpatient")
+                # 按 name+department 联合查找，防止同名跨科模板互相覆盖
                 existing = self.execute_query(
-                    "SELECT id FROM case_templates WHERE name = :name",
-                    {"name": t["name"]},
+                    "SELECT id FROM case_templates WHERE name = :name AND department = :department",
+                    {"name": t["name"], "department": t["department"]},
                     fetch_one=True
                 )
                 if existing:
@@ -1833,15 +2142,16 @@ class DatabaseManager:
                             diagnostic_complexity = :diagnostic_complexity,
                             info_noise_level = :info_noise_level,
                             communication_challenge = :communication_challenge,
-                            specialty = :specialty
+                            specialty = :specialty,
+                            department = :department
                         WHERE id = :id""",
                         {**t, "id": existing["id"]}
                     )
                 else:
                     self.execute_write(
                         """INSERT INTO case_templates
-                            (name, base_prompt, diagnostic_complexity, info_noise_level, communication_challenge, specialty)
-                            VALUES (:name, :base_prompt, :diagnostic_complexity, :info_noise_level, :communication_challenge, :specialty)""",
+                            (name, base_prompt, diagnostic_complexity, info_noise_level, communication_challenge, specialty, department)
+                            VALUES (:name, :base_prompt, :diagnostic_complexity, :info_noise_level, :communication_challenge, :specialty, :department)""",
                         t
                     )
             logger.info(f"预置了 {len(templates)} 条病例模板")
@@ -1862,15 +2172,22 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"预置病例模板失败: {e}")
 
-    def get_case_templates(self, specialty: Optional[str] = None) -> List[Dict[str, Any]]:
-        """获取病例模板列表，支持按专科过滤。"""
+    def get_case_templates(self, specialty: Optional[str] = None, department: Optional[str] = None) -> List[Dict[str, Any]]:
+        """获取病例模板列表，支持按专科和部门过滤。"""
         try:
+            conditions = []
+            params = {}
             if specialty:
-                return self.execute_query(
-                    "SELECT * FROM case_templates WHERE specialty = :specialty",
-                    {"specialty": specialty}
-                )
-            return self.execute_query("SELECT * FROM case_templates")
+                conditions.append("specialty = :specialty")
+                params["specialty"] = specialty
+            if department:
+                conditions.append("department = :department")
+                params["department"] = department
+            where = "WHERE " + " AND ".join(conditions) if conditions else ""
+            return self.execute_query(
+                f"SELECT * FROM case_templates {where}",
+                params
+            )
         except Exception as e:
             logger.error(f"获取病例模板失败: {e}")
             return []
@@ -2139,6 +2456,111 @@ class DatabaseManager:
             logger.error(f"更新门诊周状态失败: {e}")
             return False
 
+    def get_or_create_emergency_progress(self, user_id: str) -> Dict[str, Any]:
+        """获取或创建急诊用户进度"""
+        try:
+            row = self.execute_query(
+                "SELECT * FROM emergency_progress WHERE user_id = :user_id",
+                {"user_id": user_id},
+                fetch_one=True
+            )
+            if row:
+                return {
+                    "user_id": row["user_id"],
+                    "current_week": row["current_week"],
+                    "current_day": row["current_day"],
+                    "completed_count": row["completed_count"],
+                    "total_score": row["total_score"]
+                }
+            self.execute_write(
+                "INSERT INTO emergency_progress (user_id) VALUES (:user_id)",
+                {"user_id": user_id}
+            )
+            return {"user_id": user_id, "current_week": 1, "current_day": 1,
+                    "completed_count": 0, "total_score": 0.0}
+        except Exception as e:
+            logger.error(f"获取急诊用户进度失败: {e}")
+            return {"user_id": user_id, "current_week": 1, "current_day": 1,
+                    "completed_count": 0, "total_score": 0.0}
+
+    def update_emergency_progress(self, user_id: str, progress: Dict[str, Any]) -> bool:
+        """更新急诊用户进度"""
+        try:
+            self.execute_write(
+                """INSERT OR REPLACE INTO emergency_progress
+                    (user_id, current_week, current_day, completed_count, total_score, updated_at)
+                    VALUES (:user_id, :current_week, :current_day, :completed_count, :total_score, CURRENT_TIMESTAMP)""",
+                {
+                    "user_id": user_id,
+                    "current_week": progress.get("current_week", 1),
+                    "current_day": progress.get("current_day", 1),
+                    "completed_count": progress.get("completed_count", 0),
+                    "total_score": progress.get("total_score", 0.0)
+                }
+            )
+            return True
+        except Exception as e:
+            logger.error(f"更新急诊用户进度失败: {e}")
+            return False
+
+    def get_emergency_week_state(self, user_id: str) -> Dict[str, Any]:
+        """获取急诊周状态"""
+        try:
+            row = self.execute_query(
+                "SELECT * FROM emergency_week_state WHERE user_id = :user_id",
+                {"user_id": user_id},
+                fetch_one=True
+            )
+            if row:
+                return {
+                    "user_id": row["user_id"],
+                    "week_number": row["week_number"],
+                    "daily_patients": json.loads(row["daily_patients"]),
+                    "completed_patients": json.loads(row["completed_patients"]),
+                    "current_patient_index": row["current_patient_index"]
+                }
+            default = {
+                "user_id": user_id,
+                "week_number": 1,
+                "daily_patients": {},
+                "completed_patients": [],
+                "current_patient_index": 0
+            }
+            self.execute_write(
+                "INSERT INTO emergency_week_state (user_id) VALUES (:user_id)",
+                {"user_id": user_id}
+            )
+            return default
+        except Exception as e:
+            logger.error(f"获取急诊周状态失败: {e}")
+            return {
+                "user_id": user_id,
+                "week_number": 1,
+                "daily_patients": {},
+                "completed_patients": [],
+                "current_patient_index": 0
+            }
+
+    def update_emergency_week_state(self, user_id: str, state: Dict[str, Any]) -> bool:
+        """更新急诊周状态"""
+        try:
+            self.execute_write(
+                """INSERT OR REPLACE INTO emergency_week_state
+                    (user_id, week_number, daily_patients, completed_patients, current_patient_index, updated_at)
+                    VALUES (:user_id, :week_number, :daily_patients, :completed_patients, :current_patient_index, CURRENT_TIMESTAMP)""",
+                {
+                    "user_id": user_id,
+                    "week_number": state.get("week_number", 1),
+                    "daily_patients": json.dumps(state.get("daily_patients", {})),
+                    "completed_patients": json.dumps(state.get("completed_patients", [])),
+                    "current_patient_index": state.get("current_patient_index", 0)
+                }
+            )
+            return True
+        except Exception as e:
+            logger.error(f"更新急诊周状态失败: {e}")
+            return False
+
     def save_generated_case(self, case: Dict[str, Any]) -> bool:
         """保存动态生成的病例"""
         try:
@@ -2146,14 +2568,15 @@ class DatabaseManager:
             case.setdefault("regional_exam", None)
             case.setdefault("structured_auxiliary_exam", None)
             case.setdefault("timeline_events", None)
+            case.setdefault("emergency_data", '{}')
             self.execute_write(
                 """INSERT OR REPLACE INTO generated_cases
                     (id, template_id, patient_name, gender, age, chief_complaint, prompt, scoring,
                      voice, avatar, hidden_info, diagnostic_complexity, regional_exam, structured_auxiliary_exam, timeline_events,
-                     user_id, week, day, specialty)
+                     user_id, week, day, specialty, emergency_data)
                     VALUES (:id, :template_id, :patient_name, :gender, :age, :chief_complaint, :prompt, :scoring,
                             :voice, :avatar, :hidden_info, :diagnostic_complexity, :regional_exam, :structured_auxiliary_exam, :timeline_events,
-                            :user_id, :week, :day, :specialty)""",
+                            :user_id, :week, :day, :specialty, :emergency_data)""",
                 case
             )
             return True
@@ -2196,7 +2619,8 @@ class DatabaseManager:
             if day is not None:
                 conditions.append("day = :day")
                 params["day"] = day
-            if specialty:
+            # 普通内科（含未选专科）可查看所有科室病例
+            if specialty and specialty != "普通内科":
                 conditions.append("specialty = :specialty")
                 params["specialty"] = specialty
             where_clause = " WHERE " + " AND ".join(conditions)
@@ -2249,17 +2673,32 @@ class DatabaseManager:
             for field in ['regional_exam', 'structured_auxiliary_exam', 'timeline_events']:
                 if isinstance(case.get(field), (dict, list)):
                     case[field] = json.dumps(case[field], ensure_ascii=False)
+            case.setdefault('type', 'outpatient')
+            case.setdefault('case', '')
+            case.setdefault('disease', '')
+            case.setdefault('key_info', '')
+            case.setdefault('fixed_prompt', '')
+            case.setdefault('fixed_scoring', '')
+            case.setdefault('department', 'emergency')
+            case.setdefault('emergency_data', '{}')
+            case.setdefault('final_diagnosis', '')
             self.execute_write("""
                 INSERT OR REPLACE INTO case_pool
                     (id, template_id, patient_name, gender, age, chief_complaint, prompt, scoring,
                      voice, avatar, hidden_info, diagnostic_complexity, info_noise_level,
-                     communication_challenge, specialty, regional_exam, structured_auxiliary_exam,
-                     timeline_events, status, review_comment, reviewed_by, reviewed_at, generated_by)
+                     communication_challenge, specialty, type,
+                     regional_exam, structured_auxiliary_exam,
+                     timeline_events, status, review_comment, reviewed_by, reviewed_at, generated_by,
+                     "case", disease, key_info, fixed_prompt, fixed_scoring, department, emergency_data,
+                     final_diagnosis)
                 VALUES
                     (:id, :template_id, :patient_name, :gender, :age, :chief_complaint, :prompt, :scoring,
                      :voice, :avatar, :hidden_info, :diagnostic_complexity, :info_noise_level,
-                     :communication_challenge, :specialty, :regional_exam, :structured_auxiliary_exam,
-                     :timeline_events, :status, :review_comment, :reviewed_by, :reviewed_at, :generated_by)
+                     :communication_challenge, :specialty, :type,
+                     :regional_exam, :structured_auxiliary_exam,
+                     :timeline_events, :status, :review_comment, :reviewed_by, :reviewed_at, :generated_by,
+                     :case, :disease, :key_info, :fixed_prompt, :fixed_scoring, :department, :emergency_data,
+                     :final_diagnosis)
             """, case)
             return True
         except Exception as e:
@@ -2267,7 +2706,8 @@ class DatabaseManager:
             return False
 
     def get_case_pool_list(self, status: Optional[str] = None, specialty: Optional[str] = None,
-                           complexity: Optional[int] = None, page: int = 1, limit: int = 20) -> Dict[str, Any]:
+                           complexity: Optional[int] = None, type_filter: Optional[str] = None,
+                           page: int = 1, limit: int = 20) -> Dict[str, Any]:
         """获取共享病例池列表"""
         try:
             conditions = []
@@ -2281,6 +2721,9 @@ class DatabaseManager:
             if complexity is not None:
                 conditions.append("diagnostic_complexity = :complexity")
                 params["complexity"] = complexity
+            if type_filter:
+                conditions.append("type = :type_filter")
+                params["type_filter"] = type_filter
             where_clause = " WHERE " + " AND ".join(conditions) if conditions else ""
 
             # 总数
@@ -2362,7 +2805,9 @@ class DatabaseManager:
             set_clauses = []
             params = {"id": pool_id}
             for field, val in updates.items():
-                set_clauses.append(f"{field} = :{field}")
+                # "case" 是 SQL 关键字，需用双引号转义
+                col = f'"{field}"' if field == "case" else field
+                set_clauses.append(f"{col} = :{field}")
                 params[field] = val
             
             if not set_clauses:
@@ -2393,6 +2838,30 @@ class DatabaseManager:
             return self.execute_query(sql, params)
         except Exception as e:
             logger.error(f"从共享池获取已审核病例失败: {e}")
+            return []
+
+    def get_emergency_cases_from_pool(self) -> List[Dict[str, Any]]:
+        """从病例池获取急诊病例"""
+        try:
+            result = self.execute_query(
+                "SELECT * FROM case_pool WHERE type = :type ORDER BY created_at DESC",
+                {"type": "emergency"}
+            )
+            return result or []
+        except Exception as e:
+            logger.error(f"从病例池获取急诊病例失败: {e}")
+            return []
+
+    def get_approved_emergency_case_from_pool(self, limit: int = 4) -> List[Dict[str, Any]]:
+        """从病例池获取已审核急诊病例"""
+        try:
+            result = self.execute_query(
+                "SELECT * FROM case_pool WHERE status = 'approved' AND type = 'emergency' ORDER BY RANDOM() LIMIT :limit",
+                {"limit": limit}
+            )
+            return result or []
+        except Exception as e:
+            logger.error(f"从病例池获取已审核急诊病例失败: {e}")
             return []
 
     @retry_on_db_error(max_retries=3)
@@ -2455,6 +2924,15 @@ class DatabaseManager:
                 # 9. 删除急诊评估
                 self.execute_write(
                     "DELETE FROM emergency_evaluations WHERE user_id = :user_id",
+                    {"user_id": user_id}
+                )
+                # 10. 重置急诊进度和周状态
+                self.execute_write(
+                    "DELETE FROM emergency_progress WHERE user_id = :user_id",
+                    {"user_id": user_id}
+                )
+                self.execute_write(
+                    "DELETE FROM emergency_week_state WHERE user_id = :user_id",
                     {"user_id": user_id}
                 )
             logger.info(f"已清除用户 {user_id} 的专科记录（门诊={clear_outpatient}, 急诊={clear_emergency}）")
